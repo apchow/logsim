@@ -674,7 +674,7 @@ def build_demo() -> gr.Blocks:
             exp_dd = gr.Dropdown(label="Experiment", choices=[], allow_custom_value=True)
             base_dd = gr.Dropdown(label="Paired Comparison Baseline", choices=[], allow_custom_value=True)
             refresh_btn = gr.Button("Refresh Registry", variant="secondary")
-            theme_dd = gr.Dropdown(
+            gr.Dropdown(  # wired to client-side theme JS via elem_id="theme_dd"
                 label="Theme",
                 choices=["System", "Light", "Dark"],
                 value="System",
