@@ -621,12 +621,49 @@ def _run_interactive_backtest(
     )
 
 
+_THEME_CSS = """
+.dark, .dark .gradio-container { background:#0b1120 !important; color:#e5e7eb !important }
+.dark .block { background:#111827 !important; border-color:#374151 !important; color:#e5e7eb !important }
+.dark input, .dark textarea, .dark select { background:#1f2937 !important; color:#e5e7eb !important; border-color:#374151 !important }
+.dark .button-secondary { background:#1f2937 !important; border-color:#374151 !important; color:#e5e7eb !important }
+.dark .markdown, .dark .markdown p, .dark .markdown li { color:#e5e7eb !important }
+"""
+
+_THEME_JS = """
+(function(){
+  const el = document.getElementById('theme_dd');
+  const root = document.documentElement;
+  function apply(theme){
+    root.classList.remove('light','dark');
+    if (theme === 'System') {
+      root.classList.add(window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+    } else {
+      root.classList.add(theme.toLowerCase());
+    }
+    try { localStorage.setItem('lb_theme', theme); } catch (_) {}
+  }
+  if (el) {
+    const saved = localStorage.getItem('lb_theme') || 'System';
+    el.value = saved;
+    apply(saved);
+    el.addEventListener('change', (e) => apply(e.target.value));
+  }
+  window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', (e) => {
+    if (!el || el.value === 'System') apply('System');
+  });
+})();
+"""
+
 def build_demo() -> gr.Blocks:
     """Construct the fast, cached Gradio reverse-logistics backtester dashboard."""
     policy_choices = list(DEFAULT_POLICY_CHOICES)
     scenario_choices = _list_scenario_ids()
 
-    with gr.Blocks(title="Logistics Backtester — Reverse Logistics Operations") as demo:
+    with gr.Blocks(
+        title="Logistics Backtester — Reverse Logistics Operations",
+        css=_THEME_CSS,
+        js=_THEME_JS,
+    ) as demo:
         gr.Markdown(
             "# Logistics Backtester — Reverse Logistics Operations\n"
             "Discrete-event SimPy simulation evaluating **Current Replay**, **Rule Heuristics**, "
@@ -637,6 +674,12 @@ def build_demo() -> gr.Blocks:
             exp_dd = gr.Dropdown(label="Experiment", choices=[], allow_custom_value=True)
             base_dd = gr.Dropdown(label="Paired Comparison Baseline", choices=[], allow_custom_value=True)
             refresh_btn = gr.Button("Refresh Registry", variant="secondary")
+            theme_dd = gr.Dropdown(
+                label="Theme",
+                choices=["System", "Light", "Dark"],
+                value="System",
+                elem_id="theme_dd",
+            )
 
         banner_md = gr.Markdown("Loading experiment registry...")
 

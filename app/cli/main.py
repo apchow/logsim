@@ -481,5 +481,253 @@ def route_matrix_cmd(
     )
 
 
+game_app = typer.Typer(
+    name="game",
+    help="Gamified failure-node tester: inject failures, try workarounds, stop at BREAKING_LOOP.",
+    no_args_is_help=True,
+)
+app.add_typer(game_app, name="game")
+
+
+_PRESETS: dict[str, list[dict[str, Any]]] = {
+    # Minimal demo: address fail is a structurally terminal node -> BREAKING_LOOP immediately.
+    "address_fail": [
+        {"kind": "address_fail", "entity_id": None, "trigger_minute": 0.0, "severity": "severe"}
+    ],
+    # Fleet-only failure: should resolve via reassign/overflow.
+    "vehicle_breakdown": [
+        {"kind": "vehicle_breakdown", "entity_id": "VEH-02", "trigger_minute": 60.0, "severity": "moderate"}
+    ],
+    # Hub capacity: resolves via reroute_hub.
+    "warehouse_capacity_reduction": [
+        {
+            "kind": "warehouse_capacity_reduction",
+            "entity_id": "HUB-NORTH",
+            "trigger_minute": 60.0,
+            "severity": "severe",
+        }
+    ],
+    # Customs: terminal -> BREAKING_LOOP.
+    "port_customs_delay": [
+        {"kind": "port_customs_delay", "entity_id": None, "trigger_minute": 120.0, "severity": "moderate"}
+    ],
+    "sku_recall_hold": [
+        {"kind": "sku_recall_hold", "entity_id": "SKU-ELC-01", "trigger_minute": 60.0, "severity": "severe"}
+    ],
+    "driver_illness": [
+        {"kind": "driver_illness", "entity_id": "VEH-03", "trigger_minute": 60.0, "severity": "moderate"}
+    ],
+    "driver_cert_expiry": [
+        {"kind": "driver_cert_expiry", "entity_id": "VEH-04", "trigger_minute": 60.0, "severity": "moderate"}
+    ],
+    "dock_malfunction": [
+        {"kind": "dock_malfunction", "entity_id": "HUB-NORTH", "trigger_minute": 60.0, "severity": "severe"}
+    ],
+    "returns_quarantine_overflow": [
+        {
+            "kind": "returns_quarantine_overflow",
+            "entity_id": "HUB-SOUTH",
+            "trigger_minute": 60.0,
+            "severity": "severe",
+        }
+    ],
+    "inter_hub_lane_blocked": [
+        {
+            "kind": "inter_hub_lane_blocked",
+            "entity_id": "HUB-NORTH->HUB-SOUTH",
+            "trigger_minute": 60.0,
+            "severity": "severe",
+        }
+    ],
+    "white_glove_escalation": [
+        {"kind": "vehicle_breakdown", "entity_id": "VEH-01", "trigger_minute": 30.0, "severity": "severe"},
+        {"kind": "driver_illness", "entity_id": "VEH-04", "trigger_minute": 45.0, "severity": "severe"},
+        {"kind": "dock_malfunction", "entity_id": "HUB-NORTH", "trigger_minute": 60.0, "severity": "severe"},
+    ],
+}
+
+
+def _specs_from_preset(name: str) -> list[Any]:
+    from app.game import FailureKind, FailureSpec
+
+    if name not in _PRESETS:
+        raise typer.BadParameter(f"Unknown preset '{name}'. Options: {', '.join(_PRESETS)}")
+    return [
+        FailureSpec(kind=FailureKind(kw["kind"]), **{k: v for k, v in kw.items() if k != "kind"})
+        for kw in _PRESETS[name]
+    ]
+
+
+def _resolve_specs(preset: str, spec: str | None) -> tuple[str, list[Any]]:
+    """Resolve either a named preset or a raw `kind:entity:minute[:severity]` spec string."""
+    from app.game import FailureKind, FailureSpec
+
+    if spec:
+        parts = spec.split(":")
+        if len(parts) < 2:
+            raise typer.BadParameter(
+                "Spec format is kind:entity:minute[:severity] (entity may be empty, e.g. address_fail::0)"
+            )
+        kind_raw = parts[0].strip()
+        entity = parts[1].strip() or None
+        minute = float(parts[2]) if len(parts) > 2 and parts[2].strip() else 0.0
+        severity = parts[3].strip() if len(parts) > 3 and parts[3].strip() else "moderate"
+        try:
+            kind = FailureKind(kind_raw)
+        except ValueError as exc:
+            valid = ", ".join(k.value for k in FailureKind)
+            raise typer.BadParameter(f"Unknown failure kind '{kind_raw}'. Valid: {valid}") from exc
+        return "custom", [
+            FailureSpec(kind=kind, entity_id=entity, trigger_minute=minute, severity=severity)
+        ]
+    return preset, _specs_from_preset(preset)
+
+
+@game_app.command(name="failures")
+def list_failures() -> None:
+    """List every failure kind, its terminal status, and all workaround kinds."""
+    from app.game import TERMINAL_FAILURE_KINDS, WORKAROUND_KINDS, FailureKind
+
+    table = Table(title="Failure Kinds")
+    table.add_column("Kind")
+    table.add_column("Terminal", justify="center")
+    for kind in FailureKind:
+        table.add_row(
+            kind.value, "yes" if kind in TERMINAL_FAILURE_KINDS else "no"
+        )
+    console.print(table)
+
+    wt = Table(title="Workaround Ladder")
+    wt.add_column("#", justify="right")
+    wt.add_column("Kind")
+    for i, w in enumerate(WORKAROUND_KINDS, start=1):
+        wt.add_row(str(i), w.value)
+    console.print(wt)
+
+    pt = Table(title="Presets")
+    pt.add_column("Preset")
+    for name in _PRESETS:
+        pt.add_row(name)
+    console.print(pt)
+
+
+@game_app.command()
+def run(
+    preset: Annotated[str, typer.Option("--preset", "-p", help="Failure preset to inject")] = "address_fail",
+    spec: Annotated[
+        str | None,
+        typer.Option("--spec", help="Raw failure spec kind:entity:minute[:severity] (overrides preset)"),
+    ] = None,
+    scenario: Annotated[str, typer.Option("--scenario", "-s", help="Scenario label")] = "baseline_normal",
+    seed: Annotated[int, typer.Option("--seed", help="Random seed")] = 42,
+    data: Annotated[Path | None, typer.Option("--dataset", "-d", help="Dataset snapshot path (default: synthetic)")] = None,
+    ai: Annotated[bool, typer.Option("--ai/--no-ai", help="Call AI reasoner on breaking loop")] = False,
+) -> None:
+    """Run one game: inject a failure, try workarounds, stop at BREAKING_LOOP, print report."""
+    from app.game import run_game, suggest_from_loop
+
+    ds = _resolve_dataset(data, seed=seed)
+    label, specs = _resolve_specs(preset, spec)
+    report = run_game(ds, specs, seed=seed, scenario_id=scenario)
+
+    table = Table(title=f"Game Report: {label} | {scenario} | seed={seed}")
+    table.add_column("Field")
+    table.add_column("Value", justify="right")
+    table.add_row("Status", report.status)
+    table.add_row("Loop reason", report.loop_reason or "-")
+    table.add_row("Failed node", report.failed_node_id or "-")
+    table.add_row("Failed order", report.failed_order_id or "-")
+    table.add_row("Failures injected", str(len(report.failures_injected)))
+    table.add_row("Workarounds attempted", str(len(report.workarounds_attempted)))
+    table.add_row("Multi-line splits", str(len(report.multi_line_splits)))
+    console.print(table)
+
+    if report.workarounds_attempted:
+        wt = Table(title="Workaround Ladder Trace")
+        wt.add_column("Kind")
+        wt.add_column("Against")
+        wt.add_column("Result")
+        for w in report.workarounds_attempted:
+            wt.add_row(w["kind"], w["against"], str(w["result"]))
+        console.print(wt)
+
+    if report.timeline:
+        console.print("\n[bold]Timeline[/bold]")
+        for ev in report.timeline:
+            extra = ""
+            if ev["event"] == "REROUTED":
+                extra = f" {ev.get('from')} -> {ev.get('to')}"
+            console.print(
+                f"  t={ev['minute']:.0f}m  {ev['event']:<16} {ev.get('kind', '')}{extra}"
+            )
+
+    if ai and report.status == "BREAKING_LOOP":
+        payload = {
+            "scenario_id": report.scenario_id,
+            "loop_reason": report.loop_reason,
+            "failed_node_id": report.failed_node_id,
+            "failed_order_id": report.failed_order_id,
+            "workarounds_attempted": report.workarounds_attempted,
+            "failures_injected": report.failures_injected,
+        }
+        res = suggest_from_loop(payload)
+        console.print(f"\n[bold]AI Reasoner ({res['source']})[/bold]")
+        console.print(res["markdown"])
+    elif ai and report.status != "BREAKING_LOOP":
+        console.print("\n[yellow]No breaking loop; skip AI reasoner call.[/yellow]")
+
+
+@game_app.command()
+def batch(
+    presets: Annotated[
+        str, typer.Option("--presets", help="Comma-separated preset names")
+    ] = "vehicle_breakdown,warehouse_capacity_reduction,port_customs_delay,address_fail",
+    scenario: Annotated[str, typer.Option("--scenario", "-s")] = "baseline_normal",
+    seeds: Annotated[str, typer.Option("--seeds", help="Comma-separated seeds")] = "42,101,202",
+    data: Annotated[Path | None, typer.Option("--dataset", "-d", help="Dataset snapshot path")] = None,
+) -> None:
+    """Run each preset across seeds; summarize resolution rate per failure kind."""
+    from app.game import run_seeds, summarize
+
+    ds = _resolve_dataset(data, seed=42)
+    names = [n.strip() for n in presets.split(",") if n.strip()]
+    seed_list = [int(x.strip()) for x in seeds.split(",") if x.strip()]
+    all_reports: list[Any] = []
+    for name in names:
+        specs = _specs_from_preset(name)
+        all_reports.extend(run_seeds(ds, specs, seeds=seed_list, scenario_id=scenario))
+
+    summary = summarize(all_reports)
+    console.print_json(data=summary)
+
+
+@game_app.command()
+def suggest(
+    preset: Annotated[str, typer.Option("--preset", "-p")] = "address_fail",
+    seed: Annotated[int, typer.Option("--seed")] = 42,
+    data: Annotated[Path | None, typer.Option("--dataset", "-d", help="Dataset snapshot path")] = None,
+) -> None:
+    """Force AI reasoner call on a breaking-loop report to get new failure/workaround ideas."""
+    from app.game import run_game, suggest_from_loop
+
+    ds = _resolve_dataset(data, seed=seed)
+    specs = _specs_from_preset(preset)
+    report = run_game(ds, specs, seed=seed)
+    if report.status != "BREAKING_LOOP":
+        console.print(f"[yellow]Preset '{preset}' did not produce a breaking loop ({report.status}).[/yellow]")
+        return
+    payload = {
+        "scenario_id": report.scenario_id,
+        "loop_reason": report.loop_reason,
+        "failed_node_id": report.failed_node_id,
+        "failed_order_id": report.failed_order_id,
+        "workarounds_attempted": report.workarounds_attempted,
+        "failures_injected": report.failures_injected,
+    }
+    res = suggest_from_loop(payload)
+    console.print(f"[bold]Source: {res['source']}[/bold]")
+    console.print(res["markdown"])
+
+
 if __name__ == "__main__":
     app()
