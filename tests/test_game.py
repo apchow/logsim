@@ -150,3 +150,52 @@ def test_inter_hub_lane_blocked_breaks_reroute(ds):
     _apply_failure(net, spec)
     # After blocking, alt hubs from HUB-NORTH exclude HUB-SOUTH
     assert "HUB-SOUTH" not in net.alternative_hubs("HUB-NORTH")
+
+
+def _hazmat_order_id(network: GameNetwork, hub_id: str) -> str:
+    return next(
+        oid
+        for oid, o in sorted(network.orders.items())
+        if o["handling_class"] == "hazmat_battery" and o["destination_hub_id"] == hub_id
+    )
+
+
+def test_reassign_detects_hazmat_from_handling_class_alone(ds):
+    """A hazmat SKU must require a certified vehicle even if the segregation flag is unset."""
+    from app.game.engine import _feasible_reassign
+
+    network = GameNetwork(ds)
+    oid = _hazmat_order_id(network, "HUB-NORTH")
+    network.orders[oid]["requires_safety_segregation"] = False
+    for veh in network.vehicles.values():
+        if veh.hazmat_certified:
+            veh.broken_down = True
+    spec = FailureSpec(
+        kind=FailureKind.VEHICLE_BREAKDOWN,
+        entity_id="VEH-01",
+        trigger_minute=60.0,
+        affected_order_ids=(oid,),
+    )
+    ok, reason = _feasible_reassign(spec, network)
+    assert not ok
+    assert reason == "no_usable_vehicle"
+
+
+def test_reassign_apply_dispatches_the_vehicle_feasibility_selected(ds):
+    """Apply must not dispatch a non-certified vehicle the feasibility check rejected."""
+    from app.game.engine import GameReport, WorkaroundKind, _apply_workaround, _feasible_reassign
+
+    network = GameNetwork(ds)
+    oid = _hazmat_order_id(network, "HUB-NORTH")
+    network.vehicles["VEH-01"].broken_down = True  # first certified vehicle at HUB-NORTH
+    spec = FailureSpec(
+        kind=FailureKind.VEHICLE_BREAKDOWN,
+        entity_id="VEH-01",
+        trigger_minute=60.0,
+        affected_order_ids=(oid,),
+    )
+    assert _feasible_reassign(spec, network) == (True, "")
+    report = GameReport(experiment_id="t", seed=42, scenario_id="t", status="RUNNING")
+    _apply_workaround(network, spec, WorkaroundKind.REASSIGN_VEHICLE, report)
+    assert network.vehicles["VEH-03"].available is False  # certified, dispatched
+    assert network.vehicles["VEH-02"].available is True  # not certified, untouched

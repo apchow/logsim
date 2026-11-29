@@ -6,10 +6,12 @@ rather than a static lookup table. Each workaround that fails mutates network st
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
-from typing import Any, Sequence
+from typing import Any
 
 from app.domain.entities import NetworkDataset
+from app.domain.enums import HandlingClass
 from app.game.failures import (
     TERMINAL_FAILURE_KINDS,
     FailureKind,
@@ -18,7 +20,6 @@ from app.game.failures import (
     split_order_into_lines,
 )
 from app.game.network import GameNetwork
-
 
 DEFAULT_WORKAROUND_LADDER: tuple[WorkaroundKind, ...] = (
     WorkaroundKind.REASSIGN_VEHICLE,
@@ -191,8 +192,8 @@ def _apply_failure(network: GameNetwork, spec: FailureSpec) -> None:
         if hub is not None:
             hub.inspection_busy = True
     elif k == FailureKind.CARRIER_DELAY:
-        # Carrier is unavailable globally in this snapshot
-        network.hubs  # carrier is not represented as hub; feasibility reads cfg.overflow_carrier_enabled
+        # Carrier is not modelled as network state; feasibility reads cfg.overflow_carrier_enabled
+        pass
     # Other kinds (weather, customs, lead_time, mix_shift, promise_policy,
     # sku_availability_shock, sku_recall_hold, address_fail) affect policy-level
     # constraints; for the gamified feasibility model they're encoded via
@@ -232,15 +233,18 @@ def _feasible(
     return False, "unknown_workaround"
 
 
-def _feasible_reassign(spec: FailureSpec, network: GameNetwork) -> tuple[bool, str]:
-    order_ids = spec.affected_order_ids or list(network.orders)[:1]
-    if not order_ids:
-        return False, "no_orders"
-    order = network.orders[order_ids[0]]
-    needs_hazmat = (
-        order.get("requires_safety_segregation")
-        or str(order.get("handling_class")) == "HandlingClass.HAZMAT_BATTERY"
+def _order_needs_hazmat(order: dict[str, Any]) -> bool:
+    return bool(order.get("requires_safety_segregation")) or (
+        order.get("handling_class") == HandlingClass.HAZMAT_BATTERY.value
     )
+
+
+def _pick_reassign_vehicle(order: dict[str, Any], network: GameNetwork) -> str | None:
+    """Return the vehicle id a REASSIGN_VEHICLE workaround would dispatch, or None.
+
+    Shared by the feasibility check and the state mutation so both always agree.
+    """
+    needs_hazmat = _order_needs_hazmat(order)
     home = order["destination_hub_id"]
     for vid, veh in sorted(network.vehicles.items()):
         if not veh.usable():
@@ -250,7 +254,17 @@ def _feasible_reassign(spec: FailureSpec, network: GameNetwork) -> tuple[bool, s
         if needs_hazmat and not veh.hazmat_certified:
             continue
         if veh.capacity_units >= order["quantity"]:
-            return True, ""
+            return vid
+    return None
+
+
+def _feasible_reassign(spec: FailureSpec, network: GameNetwork) -> tuple[bool, str]:
+    order_ids = spec.affected_order_ids or list(network.orders)[:1]
+    if not order_ids:
+        return False, "no_orders"
+    order = network.orders[order_ids[0]]
+    if _pick_reassign_vehicle(order, network) is not None:
+        return True, ""
     return False, "no_usable_vehicle"
 
 
@@ -267,7 +281,9 @@ def _feasible_split(spec: FailureSpec, network: GameNetwork) -> tuple[bool, str]
     if len(usable) < 2:
         return False, "not_enough_vehicles"
     total_cap = sum(v.capacity_units for v in usable)
-    return (total_cap >= order["quantity"]), "insufficient_combined_capacity"
+    if total_cap >= order["quantity"]:
+        return True, ""
+    return False, "insufficient_combined_capacity"
 
 
 def _feasible_reroute(spec: FailureSpec, network: GameNetwork) -> tuple[bool, str]:
@@ -317,12 +333,12 @@ def _apply_workaround(
         order_ids = spec.affected_order_ids or list(network.orders)[:1]
         if order_ids:
             order = network.orders[order_ids[0]]
-            # Find the vehicle we assigned and dispatch it
-            for vid, veh in sorted(network.vehicles.items()):
-                if veh.usable() and veh.capacity_units >= order["quantity"]:
-                    veh.location_id = order["destination_hub_id"]
-                    veh.available = False  # on route
-                    break
+            # Dispatch exactly the vehicle the feasibility check selected
+            vid = _pick_reassign_vehicle(order, network)
+            if vid is not None:
+                veh = network.vehicles[vid]
+                veh.location_id = order["destination_hub_id"]
+                veh.available = False  # on route
     elif workaround == WorkaroundKind.REROUTE_HUB:
         order_ids = spec.affected_order_ids or list(network.orders)[:1]
         if order_ids:
