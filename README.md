@@ -12,6 +12,7 @@ Production-ready MVP platform for backtesting AI, optimization, and rule-based o
 - **Paired Multi-Seed Evaluation**: Reports mean, median, P5, P95, std, paired t-test, Wilcoxon, permutation p-values, Holm-Bonferroni correction, Student's t & paired bootstrap 95% confidence intervals, Cohen's d effect sizes, constraint violations, and per-scenario uplift with CSV/Parquet/HTML/PDF exports.
 - **Fail-Closed Data Contracts & Atomic Snapshots**: Preserves string IDs (`"0001"`, `"NA"`), rejects duplicate headers and mixed synthetic/historical provenance, supports multi-file bundles (`examples/demo/`) and directory scenarios (`configs/scenarios/*.yaml`), and publishes SHA-256 verified snapshots.
 - **Deterministic Cached Routing & Internal MCP Server**: Exposes OSRM, GraphHopper, and Planar distance/duration matrix adapters with persistent SHA-256 response caching (`app/routing/`), on-demand Gemini API executive summaries (`POST /analyze` with strict 8s timeout + deterministic fallback), and an internal 9-tool MCP server (`logisticsbt mcp` / `logisticsbt-mcp`).
+- **Loop-Breaker Failure Game (`app/game/`)**: Injects one of 19 failure nodes (breakdowns, driver illness, dock malfunction, lane blocks, recalls, ...) into a live multi-hub `GameNetwork`, walks a 7-rung workaround ladder (`reassign_vehicle` → `overflow_carrier` → `reroute_hub` → `hold_order` → `cancel_order` → `split_multi_line` → `white_glove_3pl`) checked against real fleet, hazmat, lane, and hub-capacity state, and stops at `BREAKING_LOOP` when nothing works. An optional AI reasoner (Claude or Gemini, deterministic fallback) proposes new failure and workaround ideas from a stuck report.
 
 ## Quickstart
 
@@ -23,6 +24,16 @@ uv run logisticsbt route-matrix --provider osrm
 uv run logisticsbt train --timesteps 15000
 uv run logisticsbt backtest --routing-provider osrm
 uv run logisticsbt report
+```
+
+Play the loop-breaker game:
+
+```bash
+uv run logisticsbt game failures                              # failure kinds, workaround ladder, presets
+uv run logisticsbt game run --preset vehicle_breakdown --seed 42
+uv run logisticsbt game run --spec dock_malfunction:HUB-NORTH:120:severe
+uv run logisticsbt game batch --seeds 42,101,202              # resolution rate per failure kind
+uv run logisticsbt game suggest                               # AI ideas from a breaking-loop report
 ```
 
 Launch UI, API, and MCP Server:
@@ -43,5 +54,7 @@ GEMINI_API_KEY=your-api-key-here
 ```
 
 When set, clicking **Analyze Results with Gemini API** in the Gradio dashboard or calling `POST /analyze` invokes `gemini-4-hydrogen` via `google-genai` under an 8s timeout, automatically falling back to deterministic quantitative KPI narration when offline or unconfigured.
+
+The game reasoner (`game run --ai`, `game suggest`) prefers `ANTHROPIC_API_KEY` (or `ANTHROPIC_OAUTH_TOKEN` + `ANTHROPIC_BASE_URL`), then `GEMINI_API_KEY`, and falls back to a deterministic suggestion when neither is set.
 
 See [docs/architecture.md](docs/architecture.md), [docs/data-contract.md](docs/data-contract.md), [docs/schema.sql](docs/schema.sql), [docs/api.md](docs/api.md), and [docs/demo_walkthrough.md](docs/demo_walkthrough.md).

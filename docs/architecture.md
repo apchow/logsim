@@ -24,6 +24,16 @@ flowchart TD
     Reg --> Outputs["Typer CLI | FastAPI | Gradio UI | MCP Server (9 Tools) | HTML & PDF Reports"]
 ```
 
+## Loop-Breaker Failure Game
+
+`app/game/` is a stress harness that sits beside the backtester rather than inside SimPy:
+
+- **`GameNetwork`** (`network.py`) is a mutable snapshot built from a `NetworkDataset`: hub storage and inspection state, vehicle location/availability/hazmat certification, the inter-hub lane graph, and per-order quantity, handling class, and promise window.
+- **Failures** (`failures.py`) are `FailureSpec(kind, entity_id, trigger_minute, severity, affected_order_ids)`. Each one mutates the network (e.g. `vehicle_breakdown` marks a vehicle broken, `inter_hub_lane_blocked` removes a lane). `address_fail` and `sku_recall_hold` are terminal and stop the game immediately.
+- **Engine** (`engine.py`) tries the workaround ladder in order. Every rung has a feasibility check against current network state, and a successful rung applies its own state change, so later failures see the consequences of earlier fixes. `reassign_vehicle` uses one shared vehicle-selection function for both checking and dispatching, so a hazmat order is only ever given a certified, reachable vehicle with enough capacity.
+- **Outcome**: `CLEARED` when every failure is resolved, otherwise `BREAKING_LOOP` with the failed node, order, and full timeline. `run_seeds` + `summarize` give per-kind resolution rates.
+- **Reasoner** (`reasoner.py`) sends a breaking-loop report to Claude or Gemini under a hard timeout and returns Markdown ideas for new failure kinds and workarounds; without a key it returns a deterministic suggestion.
+
 ## Leakage Prevention & Cryptographic Provenance
 
 - Policies only receive `DecisionContext` and flat `observation` vectors generated strictly at `t <= env.now`.
