@@ -56,6 +56,10 @@ class GameNetwork:
         self.vehicles: dict[str, VehicleState] = {}
         self.lanes: dict[tuple[str, str], float] = {}
         self.orders: dict[str, dict] = {}
+        # Global transit delay accumulated from weather / customs / lead-time failures.
+        self.delay_minutes: float = 0.0
+        # SKUs whose replacement stock is unavailable (sku_availability_shock).
+        self.sku_shortages: set[str] = set()
 
         for loc in dataset.locations:
             self.lanes.setdefault((loc.location_id, loc.location_id), 0.0)

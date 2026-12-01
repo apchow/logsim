@@ -194,11 +194,40 @@ def _apply_failure(network: GameNetwork, spec: FailureSpec) -> None:
     elif k == FailureKind.CARRIER_DELAY:
         # Carrier is not modelled as network state; feasibility reads cfg.overflow_carrier_enabled
         pass
-    # Other kinds (weather, customs, lead_time, mix_shift, promise_policy,
-    # sku_availability_shock, sku_recall_hold, address_fail) affect policy-level
-    # constraints; for the gamified feasibility model they're encoded via
-    # TERMINAL_FAILURE_KINDS or resolve via carrier/hold.
-    return
+    elif k in _DELAY_MINUTES_BY_KIND:
+        # Weather, customs and lead-time failures eat into every order's promise slack.
+        network.delay_minutes += _DELAY_MINUTES_BY_KIND[k][_severity(spec)]
+    elif k == FailureKind.DEMAND_MIX_SHIFT:
+        # A surge of returns fills a share of the remaining free storage (one hub, or all).
+        share = {"minor": 0.15, "moderate": 0.35, "severe": 0.6}[_severity(spec)]
+        hubs = [network.hubs[spec.entity_id]] if spec.entity_id in network.hubs else network.hubs.values()
+        for hub in hubs:
+            hub.storage_used_units += int(hub.free_units() * share)
+    elif k == FailureKind.NEW_CUSTOMER_PROMISE_POLICY:
+        # Tighter promise windows for every order.
+        cut = {"minor": 120.0, "moderate": 360.0, "severe": 720.0}[_severity(spec)]
+        for order in network.orders.values():
+            order["promise_window_end_minute"] -= cut
+    elif k == FailureKind.PICKUP_REFUSAL:
+        # A refused pickup must be re-attempted, costing 4h of the order's promise window.
+        targets = spec.affected_order_ids or tuple(list(network.orders)[:1])
+        for oid in targets:
+            if oid in network.orders:
+                network.orders[oid]["promise_window_end_minute"] -= 240.0
+    elif k == FailureKind.SKU_AVAILABILITY_SHOCK and spec.entity_id:
+        network.sku_shortages.add(spec.entity_id)
+    # sku_recall_hold and address_fail are terminal and handled before any workaround runs.
+
+
+_DELAY_MINUTES_BY_KIND: dict[FailureKind, dict[str, float]] = {
+    FailureKind.WEATHER_DISRUPTION: {"minor": 60.0, "moderate": 180.0, "severe": 360.0},
+    FailureKind.PORT_CUSTOMS_DELAY: {"minor": 120.0, "moderate": 360.0, "severe": 720.0},
+    FailureKind.LEAD_TIME_INCREASE: {"minor": 60.0, "moderate": 240.0, "severe": 480.0},
+}
+
+
+def _severity(spec: FailureSpec) -> str:
+    return spec.severity if spec.severity in {"minor", "moderate", "severe"} else "moderate"
 
 
 def _feasible(
@@ -316,13 +345,18 @@ def _feasible_overflow(spec: FailureSpec, network: GameNetwork, cfg: GameConfig)
 
 
 def _feasible_hold(spec: FailureSpec, network: GameNetwork) -> tuple[bool, str]:
-    # Holding resolves iff promise window still has slack (>= 6h)
+    # Holding resolves iff the promise window still has >= 6h of slack after accumulated
+    # delays, and the SKU's replacement stock is not short (waiting would not help).
     order_ids = spec.affected_order_ids or list(network.orders)[:1]
     if not order_ids:
         return False, "no_orders"
     order = network.orders[order_ids[0]]
-    slack = order["promise_window_end_minute"] - spec.trigger_minute
-    return (slack >= 360.0), f"promise_too_tight:{slack:.0f}m"
+    if order["sku_id"] in network.sku_shortages:
+        return False, f"sku_shortage:{order['sku_id']}"
+    slack = order["promise_window_end_minute"] - spec.trigger_minute - network.delay_minutes
+    if slack >= 360.0:
+        return True, ""
+    return False, f"promise_too_tight:{slack:.0f}m"
 
 
 def _apply_workaround(

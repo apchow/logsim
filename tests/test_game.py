@@ -199,3 +199,123 @@ def test_reassign_apply_dispatches_the_vehicle_feasibility_selected(ds):
     _apply_workaround(network, spec, WorkaroundKind.REASSIGN_VEHICLE, report)
     assert network.vehicles["VEH-03"].available is False  # certified, dispatched
     assert network.vehicles["VEH-02"].available is True  # not certified, untouched
+
+
+# --- previously inert failure kinds now change network state -----------------------------
+
+
+def _apply(ds, spec):
+    from app.game.engine import _apply_failure
+
+    network = GameNetwork(ds)
+    _apply_failure(network, spec)
+    return network
+
+
+@pytest.mark.parametrize(
+    ("kind", "severity", "expected"),
+    [
+        (FailureKind.WEATHER_DISRUPTION, "severe", 360.0),
+        (FailureKind.PORT_CUSTOMS_DELAY, "minor", 120.0),
+        (FailureKind.LEAD_TIME_INCREASE, "moderate", 240.0),
+    ],
+)
+def test_delay_failures_accumulate_network_delay(ds, kind, severity, expected):
+    net = _apply(ds, FailureSpec(kind=kind, entity_id=None, trigger_minute=0.0, severity=severity))
+    assert net.delay_minutes == expected
+
+
+def test_unknown_severity_falls_back_to_moderate(ds):
+    spec = FailureSpec(
+        kind=FailureKind.WEATHER_DISRUPTION, entity_id=None, trigger_minute=0.0, severity="bogus"
+    )
+    assert _apply(ds, spec).delay_minutes == 180.0
+
+
+def test_demand_mix_shift_fills_target_hub_only(ds):
+    base = GameNetwork(ds)
+    spec = FailureSpec(
+        kind=FailureKind.DEMAND_MIX_SHIFT, entity_id="HUB-NORTH", trigger_minute=0.0, severity="severe"
+    )
+    net = _apply(ds, spec)
+    assert net.hubs["HUB-NORTH"].free_units() < base.hubs["HUB-NORTH"].free_units()
+    assert net.hubs["HUB-SOUTH"].free_units() == base.hubs["HUB-SOUTH"].free_units()
+
+
+def test_promise_policy_tightens_every_order(ds):
+    base = GameNetwork(ds)
+    spec = FailureSpec(
+        kind=FailureKind.NEW_CUSTOMER_PROMISE_POLICY, entity_id=None, trigger_minute=0.0, severity="moderate"
+    )
+    net = _apply(ds, spec)
+    for oid, order in net.orders.items():
+        assert order["promise_window_end_minute"] == base.orders[oid]["promise_window_end_minute"] - 360.0
+
+
+def test_pickup_refusal_only_hits_affected_order(ds):
+    base = GameNetwork(ds)
+    first, second = list(base.orders)[:2]
+    spec = FailureSpec(
+        kind=FailureKind.PICKUP_REFUSAL, entity_id=None, trigger_minute=0.0, affected_order_ids=(first,)
+    )
+    net = _apply(ds, spec)
+    assert net.orders[first]["promise_window_end_minute"] == base.orders[first]["promise_window_end_minute"] - 240.0
+    assert net.orders[second]["promise_window_end_minute"] == base.orders[second]["promise_window_end_minute"]
+
+
+def test_sku_shortage_makes_hold_infeasible(ds):
+    from app.game.engine import _feasible_hold
+
+    net = GameNetwork(ds)
+    oid = next(iter(net.orders))
+    sku = net.orders[oid]["sku_id"]
+    spec = FailureSpec(
+        kind=FailureKind.SKU_AVAILABILITY_SHOCK, entity_id=sku, trigger_minute=0.0, affected_order_ids=(oid,)
+    )
+    assert _feasible_hold(spec, net) == (True, "")
+    from app.game.engine import _apply_failure
+
+    _apply_failure(net, spec)
+    ok, reason = _feasible_hold(spec, net)
+    assert not ok
+    assert reason == f"sku_shortage:{sku}"
+
+
+def test_hold_reports_clean_success(ds):
+    from app.game.engine import _feasible_hold
+
+    net = GameNetwork(ds)
+    spec = FailureSpec(kind=FailureKind.WEATHER_DISRUPTION, entity_id=None, trigger_minute=0.0)
+    assert _feasible_hold(spec, net) == (True, "")
+
+
+def test_weather_plus_policy_breaks_hold_only_ladder(ds):
+    """With hold as the only rung, accumulated delay and a tighter promise must break the loop."""
+    from app.game import GameConfig, WorkaroundKind
+
+    cfg = GameConfig(workaround_ladder=(WorkaroundKind.HOLD_ORDER,))
+    ok = run_game(
+        ds,
+        [FailureSpec(kind=FailureKind.WEATHER_DISRUPTION, entity_id=None, trigger_minute=600.0)],
+        seed=42,
+        config=cfg,
+    )
+    assert ok.status == "CLEARED"
+    bad = run_game(
+        ds,
+        [
+            FailureSpec(
+                kind=FailureKind.NEW_CUSTOMER_PROMISE_POLICY,
+                entity_id=None,
+                trigger_minute=600.0,
+                severity="severe",
+            ),
+            FailureSpec(
+                kind=FailureKind.WEATHER_DISRUPTION, entity_id=None, trigger_minute=601.0, severity="severe"
+            ),
+        ],
+        seed=42,
+        config=cfg,
+    )
+    assert bad.status == "BREAKING_LOOP"
+    assert bad.loop_reason in {"new_customer_promise_policy", "weather_disruption"}
