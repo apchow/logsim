@@ -654,6 +654,63 @@ _THEME_JS = """
 })();
 """
 
+def _run_game_ui(
+    preset: str, spec: str | None, seed: Any, use_ai: bool
+) -> tuple[str, pd.DataFrame, pd.DataFrame, dict[str, Any], str]:
+    """Run one loop-breaker game; returns (status_md, ladder_df, timeline_df, report, ai_md)."""
+    from app.mcp_server.tools import tool_run_game
+
+    empty = pd.DataFrame()
+    try:
+        out = tool_run_game(
+            preset=preset or "address_fail",
+            spec=(spec or "").strip() or None,
+            seed=int(seed if seed is not None else 42),
+            ai=bool(use_ai),
+        )
+    except (ValueError, FileNotFoundError) as exc:
+        return f"**Could not run game:** {exc}", empty, empty, {}, ""
+
+    rep = out["report"]
+    if rep["status"] == "BREAKING_LOOP":
+        status = (
+            f"**BREAKING LOOP** on `{rep['loop_reason']}` "
+            f"(node `{rep['failed_node_id'] or '-'}`, order `{rep['failed_order_id'] or '-'}`). "
+            f"{len(rep['workarounds_attempted'])} workaround attempts, none resolved it."
+        )
+    else:
+        status = (
+            f"**CLEARED** ({out['label']}): resolved via "
+            f"{', '.join(f'`{w}`' for w in rep['resolving_workarounds']) or 'no workaround needed'}."
+        )
+    ladder = pd.DataFrame(rep["workarounds_attempted"])
+    timeline = pd.DataFrame(rep["timeline"])
+    ai_md = ""
+    if use_ai:
+        sugg = out.get("suggestion")
+        ai_md = (
+            f"**AI reasoner** (`{sugg['source']}`)\n\n{sugg['markdown']}"
+            if sugg
+            else "_No breaking loop, so the AI reasoner was not called._"
+        )
+    return status, ladder, timeline, rep, ai_md
+
+
+def _run_game_batch_ui(presets: list[str] | None, seeds_csv: str) -> dict[str, Any]:
+    """Run presets across seeds; returns the summary dict (or an error payload)."""
+    from app.mcp_server.tools import tool_run_game_batch
+
+    try:
+        seeds = [int(x) for x in (seeds_csv or "").replace(" ", "").split(",") if x]
+        if not presets:
+            return {"error": "Select at least one preset."}
+        if not seeds:
+            return {"error": "Enter at least one seed, e.g. 42,101,202."}
+        return tool_run_game_batch(presets=list(presets), seeds=seeds)
+    except ValueError as exc:
+        return {"error": str(exc)}
+
+
 def build_demo() -> gr.Blocks:
     """Construct the fast, cached Gradio reverse-logistics backtester dashboard."""
     policy_choices = list(DEFAULT_POLICY_CHOICES)
@@ -752,6 +809,43 @@ def build_demo() -> gr.Blocks:
                     html_file = gr.File(label="HTML Report")
                     pdf_file = gr.File(label="PDF Report")
 
+            with gr.Tab("Failure Game"):
+                gr.Markdown(
+                    "Inject a failure into the live hub/fleet/lane network and watch the workaround "
+                    "ladder try to resolve it. The run stops at **BREAKING_LOOP** when nothing works."
+                )
+                from app.game import PRESETS as _GAME_PRESETS
+
+                with gr.Row():
+                    game_preset_dd = gr.Dropdown(
+                        label="Failure Preset",
+                        choices=list(_GAME_PRESETS),
+                        value="vehicle_breakdown",
+                    )
+                    game_spec_in = gr.Textbox(
+                        label="Custom Spec (overrides preset)",
+                        placeholder="kind:entity:minute[:severity], e.g. dock_malfunction:HUB-NORTH:120:severe",
+                    )
+                    game_seed_in = gr.Number(label="Seed", value=42, precision=0)
+                    game_ai_chk = gr.Checkbox(label="Ask AI reasoner on breaking loop", value=False)
+                game_run_btn = gr.Button("Run Game", variant="primary")
+                game_status = gr.Markdown("")
+                with gr.Row():
+                    game_ladder = gr.Dataframe(label="Workaround Ladder Trace", interactive=False)
+                    game_timeline = gr.Dataframe(label="Timeline", interactive=False)
+                game_ai_md = gr.Markdown("")
+                game_report_json = gr.JSON(label="Full Game Report")
+
+                with gr.Accordion("Batch: resolution rate across seeds", open=False):
+                    game_batch_presets = gr.CheckboxGroup(
+                        label="Presets",
+                        choices=list(_GAME_PRESETS),
+                        value=["vehicle_breakdown", "warehouse_capacity_reduction", "address_fail"],
+                    )
+                    game_batch_seeds = gr.Textbox(label="Seeds (comma-separated)", value="42,101,202")
+                    game_batch_btn = gr.Button("Run Batch", variant="secondary")
+                    game_batch_json = gr.JSON(label="Batch Summary")
+
         outputs_main = [
             banner_md,
             agg_table,
@@ -797,6 +891,17 @@ def build_demo() -> gr.Blocks:
             inputs=[new_exp_in, pol_chk, scen_chk, seeds_in, new_base_dd, routing_provider_dd],
             outputs=[bt_status, exp_dd],
         ).then(fn=_load_experiment_view, inputs=[exp_dd, base_dd], outputs=outputs_main)
+
+        game_run_btn.click(
+            fn=_run_game_ui,
+            inputs=[game_preset_dd, game_spec_in, game_seed_in, game_ai_chk],
+            outputs=[game_status, game_ladder, game_timeline, game_report_json, game_ai_md],
+        )
+        game_batch_btn.click(
+            fn=_run_game_batch_ui,
+            inputs=[game_batch_presets, game_batch_seeds],
+            outputs=[game_batch_json],
+        )
 
     demo.queue(default_concurrency_limit=4)
     return demo

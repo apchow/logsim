@@ -109,3 +109,38 @@ def test_api_game_batch():
 def test_mcp_server_registers_game_tools():
     names = {t.name for t in asyncio.run(mcp.list_tools())}
     assert {"list_game_failures", "run_game", "run_game_batch"} <= names
+
+
+# --- Gradio "Failure Game" tab ---------------------------------------------------------
+
+
+def test_gradio_game_handlers():
+    from app.dashboard.gradio_app import _run_game_ui, build_demo
+
+    assert build_demo() is not None
+
+    status, ladder, timeline, report, ai_md = _run_game_ui("vehicle_breakdown", "", 42, False)
+    assert status.startswith("**CLEARED**") and "reassign_vehicle" in status
+    assert list(ladder["kind"]) == ["reassign_vehicle"]
+    assert not timeline.empty and report["status"] == "CLEARED" and ai_md == ""
+
+    status, ladder, _, report, ai_md = _run_game_ui("address_fail", "", 42, True)
+    assert status.startswith("**BREAKING LOOP**") and "address_fail" in status
+    assert ladder.empty and "deterministic_fallback" in ai_md
+
+    _, _, _, _, ai_md = _run_game_ui("vehicle_breakdown", "", 42, True)
+    assert "not called" in ai_md
+
+
+def test_gradio_game_handlers_report_errors_instead_of_raising():
+    from app.dashboard.gradio_app import _run_game_batch_ui, _run_game_ui
+
+    status, ladder, timeline, report, _ = _run_game_ui("nope", "", 42, False)
+    assert "Could not run game" in status and ladder.empty and timeline.empty and report == {}
+    assert "Could not run game" in _run_game_ui("x", "bogus:A:0", 42, False)[0]
+
+    assert "error" in _run_game_batch_ui([], "42")
+    assert "error" in _run_game_batch_ui(["address_fail"], "")
+    assert "error" in _run_game_batch_ui(["address_fail"], "abc")
+    out = _run_game_batch_ui(["vehicle_breakdown", "address_fail"], "42, 101")
+    assert out["summary"]["runs"] == 4
