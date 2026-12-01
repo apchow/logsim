@@ -126,6 +126,19 @@ def _deterministic_suggestion(report: dict[str, Any]) -> str:
     )
 
 
+def loop_payload(report: Any) -> dict[str, Any]:
+    """Reduce a GameReport (or its dict form) to the fields the reasoner prompt needs."""
+    get = report.get if isinstance(report, dict) else lambda k, d=None: getattr(report, k, d)
+    return {
+        "scenario_id": get("scenario_id"),
+        "loop_reason": get("loop_reason"),
+        "failed_node_id": get("failed_node_id"),
+        "failed_order_id": get("failed_order_id"),
+        "workarounds_attempted": get("workarounds_attempted"),
+        "failures_injected": get("failures_injected"),
+    }
+
+
 def suggest_from_loop(report: dict[str, Any], timeout: float = DEFAULT_TIMEOUT_SEC) -> dict[str, str]:
     """Suggest new failures/workarounds from a game report. Returns {source, markdown}."""
     from concurrent.futures import ThreadPoolExecutor

@@ -21,7 +21,7 @@ flowchart TD
     Log --> Eval["KPI Engine + Paired Multi-Seed Stats"]
     Eval --> Reg["DuckDB + Parquet + MLflow Registry"]
     Routing["Cached Routing Adapters (OSRM | GraphHopper | Planar)"] --> Sim
-    Reg --> Outputs["Typer CLI | FastAPI | Gradio UI | MCP Server (9 Tools) | HTML & PDF Reports"]
+    Reg --> Outputs["Typer CLI | FastAPI | Gradio UI | MCP Server (12 Tools) | HTML & PDF Reports"]
 ```
 
 ## Loop-Breaker Failure Game

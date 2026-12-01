@@ -19,7 +19,8 @@ from app.game.failures import (
     split_order_into_lines,
 )
 from app.game.network import GameNetwork
-from app.game.reasoner import suggest_from_loop
+from app.game.presets import PRESETS, parse_spec_string, resolve_specs, specs_from_preset
+from app.game.reasoner import loop_payload, suggest_from_loop
 
 __all__ = [
     "DEFAULT_WORKAROUND_LADDER",
@@ -29,12 +30,17 @@ __all__ = [
     "WORKAROUND_KINDS",
     "FailureKind",
     "FailureSpec",
+    "PRESETS",
     "GameConfig",
     "GameNetwork",
     "GameReport",
     "WorkaroundKind",
+    "loop_payload",
+    "parse_spec_string",
+    "resolve_specs",
     "run_game",
     "run_seeds",
+    "specs_from_preset",
     "split_order_into_lines",
     "suggest_from_loop",
     "summarize",

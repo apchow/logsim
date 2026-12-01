@@ -489,104 +489,25 @@ game_app = typer.Typer(
 app.add_typer(game_app, name="game")
 
 
-_PRESETS: dict[str, list[dict[str, Any]]] = {
-    # Minimal demo: address fail is a structurally terminal node -> BREAKING_LOOP immediately.
-    "address_fail": [
-        {"kind": "address_fail", "entity_id": None, "trigger_minute": 0.0, "severity": "severe"}
-    ],
-    # Fleet-only failure: should resolve via reassign/overflow.
-    "vehicle_breakdown": [
-        {"kind": "vehicle_breakdown", "entity_id": "VEH-02", "trigger_minute": 60.0, "severity": "moderate"}
-    ],
-    # Hub capacity: resolves via reroute_hub.
-    "warehouse_capacity_reduction": [
-        {
-            "kind": "warehouse_capacity_reduction",
-            "entity_id": "HUB-NORTH",
-            "trigger_minute": 60.0,
-            "severity": "severe",
-        }
-    ],
-    # Customs: terminal -> BREAKING_LOOP.
-    "port_customs_delay": [
-        {"kind": "port_customs_delay", "entity_id": None, "trigger_minute": 120.0, "severity": "moderate"}
-    ],
-    "sku_recall_hold": [
-        {"kind": "sku_recall_hold", "entity_id": "SKU-ELC-01", "trigger_minute": 60.0, "severity": "severe"}
-    ],
-    "driver_illness": [
-        {"kind": "driver_illness", "entity_id": "VEH-03", "trigger_minute": 60.0, "severity": "moderate"}
-    ],
-    "driver_cert_expiry": [
-        {"kind": "driver_cert_expiry", "entity_id": "VEH-04", "trigger_minute": 60.0, "severity": "moderate"}
-    ],
-    "dock_malfunction": [
-        {"kind": "dock_malfunction", "entity_id": "HUB-NORTH", "trigger_minute": 60.0, "severity": "severe"}
-    ],
-    "returns_quarantine_overflow": [
-        {
-            "kind": "returns_quarantine_overflow",
-            "entity_id": "HUB-SOUTH",
-            "trigger_minute": 60.0,
-            "severity": "severe",
-        }
-    ],
-    "inter_hub_lane_blocked": [
-        {
-            "kind": "inter_hub_lane_blocked",
-            "entity_id": "HUB-NORTH->HUB-SOUTH",
-            "trigger_minute": 60.0,
-            "severity": "severe",
-        }
-    ],
-    "white_glove_escalation": [
-        {"kind": "vehicle_breakdown", "entity_id": "VEH-01", "trigger_minute": 30.0, "severity": "severe"},
-        {"kind": "driver_illness", "entity_id": "VEH-04", "trigger_minute": 45.0, "severity": "severe"},
-        {"kind": "dock_malfunction", "entity_id": "HUB-NORTH", "trigger_minute": 60.0, "severity": "severe"},
-    ],
-}
+def _resolve_specs(preset: str, spec: str | None) -> tuple[str, list[Any]]:
+    """Resolve either a named preset or a raw `kind:entity:minute[:severity]` spec string."""
+    from app.game.presets import resolve_specs
+
+    try:
+        return resolve_specs(preset, spec)
+    except ValueError as exc:
+        raise typer.BadParameter(str(exc)) from exc
 
 
 def _specs_from_preset(name: str) -> list[Any]:
-    from app.game import FailureKind, FailureSpec
-
-    if name not in _PRESETS:
-        raise typer.BadParameter(f"Unknown preset '{name}'. Options: {', '.join(_PRESETS)}")
-    return [
-        FailureSpec(kind=FailureKind(kw["kind"]), **{k: v for k, v in kw.items() if k != "kind"})
-        for kw in _PRESETS[name]
-    ]
-
-
-def _resolve_specs(preset: str, spec: str | None) -> tuple[str, list[Any]]:
-    """Resolve either a named preset or a raw `kind:entity:minute[:severity]` spec string."""
-    from app.game import FailureKind, FailureSpec
-
-    if spec:
-        parts = spec.split(":")
-        if len(parts) < 2:
-            raise typer.BadParameter(
-                "Spec format is kind:entity:minute[:severity] (entity may be empty, e.g. address_fail::0)"
-            )
-        kind_raw = parts[0].strip()
-        entity = parts[1].strip() or None
-        minute = float(parts[2]) if len(parts) > 2 and parts[2].strip() else 0.0
-        severity = parts[3].strip() if len(parts) > 3 and parts[3].strip() else "moderate"
-        try:
-            kind = FailureKind(kind_raw)
-        except ValueError as exc:
-            valid = ", ".join(k.value for k in FailureKind)
-            raise typer.BadParameter(f"Unknown failure kind '{kind_raw}'. Valid: {valid}") from exc
-        return "custom", [
-            FailureSpec(kind=kind, entity_id=entity, trigger_minute=minute, severity=severity)
-        ]
-    return preset, _specs_from_preset(preset)
+    return _resolve_specs(name, None)[1]
 
 
 @game_app.command(name="failures")
 def list_failures() -> None:
     """List every failure kind, its terminal status, and all workaround kinds."""
     from app.game import TERMINAL_FAILURE_KINDS, WORKAROUND_KINDS, FailureKind
+    from app.game.presets import PRESETS
 
     table = Table(title="Failure Kinds")
     table.add_column("Kind")
@@ -606,7 +527,7 @@ def list_failures() -> None:
 
     pt = Table(title="Presets")
     pt.add_column("Preset")
-    for name in _PRESETS:
+    for name in PRESETS:
         pt.add_row(name)
     console.print(pt)
 
@@ -624,7 +545,7 @@ def run(
     ai: Annotated[bool, typer.Option("--ai/--no-ai", help="Call AI reasoner on breaking loop")] = False,
 ) -> None:
     """Run one game: inject a failure, try workarounds, stop at BREAKING_LOOP, print report."""
-    from app.game import run_game, suggest_from_loop
+    from app.game import loop_payload, run_game, suggest_from_loop
 
     ds = _resolve_dataset(data, seed=seed)
     label, specs = _resolve_specs(preset, spec)
@@ -662,14 +583,7 @@ def run(
             )
 
     if ai and report.status == "BREAKING_LOOP":
-        payload = {
-            "scenario_id": report.scenario_id,
-            "loop_reason": report.loop_reason,
-            "failed_node_id": report.failed_node_id,
-            "failed_order_id": report.failed_order_id,
-            "workarounds_attempted": report.workarounds_attempted,
-            "failures_injected": report.failures_injected,
-        }
+        payload = loop_payload(report)
         res = suggest_from_loop(payload)
         console.print(f"\n[bold]AI Reasoner ({res['source']})[/bold]")
         console.print(res["markdown"])
