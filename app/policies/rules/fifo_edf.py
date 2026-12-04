@@ -18,6 +18,9 @@ class FIFODispatchPolicy(BasePolicy):
     policy_type = PolicyType.RULE_BASED
     policy_version = "1.0.0"
 
+    def __init__(self, overflow_slack_minutes: float = 90.0) -> None:
+        self.overflow_slack_minutes = overflow_slack_minutes
+
     def select_action(self, observation: np.ndarray, info: dict[str, Any]) -> np.ndarray:
         _ = observation
         ctx: DecisionContext = info["context"]
@@ -39,6 +42,6 @@ class FIFODispatchPolicy(BasePolicy):
                     action[slot_idx] = tracker.commit(vid, order)
                     assigned = True
                     break
-            if not assigned and (order.promise_window_end_minute - ctx.timestamp_minute) <= 90.0:
+            if not assigned and (order.promise_window_end_minute - ctx.timestamp_minute) <= self.overflow_slack_minutes:
                 action[slot_idx] = overflow_code
         return action
