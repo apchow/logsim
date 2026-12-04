@@ -6,8 +6,11 @@ import json
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Any
 
+import pandas as pd
 import typer
+from rich import box
 from rich.console import Console
+from rich.markup import escape
 from rich.table import Table
 
 from app.config import RLSettings, load_app_settings
@@ -208,6 +211,77 @@ def train(
     console.print(f"[green]Trained PPO agent:[/green] {res}")
 
 
+def _with_overflow_cap(settings: Any, cap: int | None) -> Any:
+    """Return settings with the overflow-carrier daily capacity overridden (None keeps config)."""
+    if cap is None:
+        return settings
+    sim = settings.simulation.model_copy(update={"overflow_carrier_max_per_day": cap})
+    return settings.model_copy(update={"simulation": sim})
+
+
+def _print_leaderboard(leaderboard: Any, overall: Any, baseline: str) -> None:
+    """Render per-scenario and overall strategy rankings (objective: net cost after recovery).
+
+    Full detail (std, violations, CIs) is in leaderboard.csv; this view is the at-a-glance ranking.
+    `*` on Δ marks a Holm-corrected p < 0.05. Verdicts are in leaderboard.csv.
+    """
+    console.print(
+        "[dim]Objective: net cost after recovery (lower is better). "
+        "total_cost excludes recovered value and is not used for ranking. "
+        "Δ = improvement vs baseline, + is better (* = Holm p < 0.05).[/dim]"
+    )
+    for scenario_id, grp in leaderboard.groupby("scenario_id", sort=True):
+        table = Table(title=f"{scenario_id} (baseline: {baseline})", box=box.SIMPLE_HEAD)
+        for header, justify, min_w in [
+            ("#", "right", 1),
+            ("Policy", "left", 14),
+            ("Net cost", "right", 9),
+            ("On-time", "right", 7),
+            ("Fill", "right", 6),
+            ("Δ vs base", "right", 10),
+            ("p (Holm)", "right", 8),
+        ]:
+            table.add_column(header, justify=justify, min_width=min_w, no_wrap=True)  # type: ignore[arg-type]
+        for _, r in grp.iterrows():
+            sig = bool(not pd.isna(r["p_value_holm"]) and r["p_value_holm"] < 0.05)
+            table.add_row(
+                str(int(r["rank"])),
+                str(r["policy_id"]),
+                f"{r['net_cost_mean']:,.0f}",
+                f"{r['on_time_rate_mean']:.1%}",
+                f"{r['fill_rate_mean']:.1%}",
+                ""
+                if pd.isna(r["delta_vs_baseline"])
+                else f"{r['delta_vs_baseline']:+,.0f}{'*' if sig and r['policy_id'] != baseline else ''}",
+                "" if pd.isna(r["p_value_holm"]) else f"{r['p_value_holm']:.3f}",
+            )
+        console.print(table)
+
+    if not overall.empty:
+        table = Table(title="Overall ranking (mean rank across scenarios)", box=box.SIMPLE_HEAD)
+        for header, justify in [
+            ("#", "right"),
+            ("Policy", "left"),
+            ("Mean rank", "right"),
+            ("Wins", "right"),
+            ("Net cost", "right"),
+            ("On-time", "right"),
+            ("Fill", "right"),
+        ]:
+            table.add_column(header, justify=justify, no_wrap=True)  # type: ignore[arg-type]
+        for _, r in overall.iterrows():
+            table.add_row(
+                str(int(r["rank"])),
+                str(r["policy_id"]),
+                f"{r['mean_rank']:.2f}",
+                f"{int(r['wins'])}/{int(r['scenarios'])}",
+                f"{r['net_cost_mean']:,.0f}",
+                f"{r['on_time_rate_mean']:.1%}",
+                f"{r['fill_rate_mean']:.1%}",
+            )
+        console.print(table)
+
+
 @app.command()
 def backtest(
     policies: Annotated[
@@ -230,9 +304,13 @@ def backtest(
     routing_provider: Annotated[
         str | None, typer.Option("--routing-provider", help="Optional routing provider: osrm, graphhopper, planar")
     ] = None,
+    overflow_cap: Annotated[
+        int | None,
+        typer.Option("--overflow-cap-per-day", min=0, help="Max 3PL overflow pickups per day (default: unlimited)"),
+    ] = None,
 ) -> None:
     """Run paired multi-seed backtest across policies and scenarios, then generate reports."""
-    settings = load_app_settings()
+    settings = _with_overflow_cap(load_app_settings(), overflow_cap)
     scenarios_map = load_scenarios()
     policy_list = [p.strip() for p in policies.split(",") if p.strip()]
     scenario_list = [s.strip() for s in scenarios.split(",") if s.strip()]
@@ -282,10 +360,113 @@ def backtest(
     console.print(
         f"[green]Completed {len(out['runs'])} runs[/green] for experiment '{experiment}'."
     )
+    _print_leaderboard(out["leaderboard_df"], out["overall_df"], baseline)
+    console.print(f"Leaderboard: {out['leaderboard_csv_path']}")
     console.print(f"CSV:     {out['csv_path']}")
     console.print(f"Parquet: {out['parquet_path']}")
     console.print(f"HTML:    {out['html_path']}")
     console.print(f"PDF:     {out['pdf_path']}")
+
+
+@app.command()
+def improve(
+    policies: Annotated[
+        str, typer.Option("--policies", "-p", help="Comma-separated tunable policy IDs, or 'all'")
+    ] = "all",
+    scenarios: Annotated[
+        str, typer.Option("--scenarios", "-s", help="Comma-separated scenario IDs to tune on")
+    ] = "baseline_normal,peak_surge_breakdown,storm_tight_sla",
+    generations: Annotated[int, typer.Option("--generations", "-g", min=1, help="Repeat the loop; each generation warm-starts from the saved winner")] = 1,
+    rounds: Annotated[int, typer.Option("--rounds", "-r", min=1, help="Propose/validate rounds per generation")] = 4,
+    candidates: Annotated[int, typer.Option("--candidates", "-c", min=2, help="Candidates per round")] = 8,
+    test_seeds: Annotated[str, typer.Option("--test-seeds", help="Comma-separated seeds for the final, unseen test")] = "101,202,303,404,505",
+    seed: Annotated[int, typer.Option("--seed", help="Search RNG seed")] = 7,
+    dataset: Annotated[Path | None, typer.Option("--dataset", "-d", help="Dataset snapshot path")] = None,
+    persist: Annotated[bool, typer.Option("--persist/--dry-run", help="Save accepted parameters to the tuned store")] = True,
+    overflow_cap: Annotated[
+        int | None,
+        typer.Option("--overflow-cap-per-day", min=0, help="Max 3PL overflow pickups per day (default: unlimited)"),
+    ] = None,
+) -> None:
+    """Self-improvement loop: tune policy parameters, validate on held-out seeds, save winners.
+
+    Saved winners become `<policy>_tuned` strategies in every later `backtest`.
+    """
+    from app.improvement import improve_policy, tunable_policy_ids
+    from app.improvement.loop import ImprovementConfig
+
+    settings = _with_overflow_cap(load_app_settings(), overflow_cap)
+    scenarios_map = load_scenarios()
+    scenario_list = [s.strip() for s in scenarios.split(",") if s.strip()]
+    unknown_scn = [s for s in scenario_list if s not in scenarios_map]
+    if unknown_scn:
+        console.print(f"[red]Unknown scenarios:[/red] {unknown_scn}")
+        raise typer.Exit(code=1)
+    tunable = tunable_policy_ids()
+    policy_list = tunable if policies.strip() == "all" else [p.strip() for p in policies.split(",") if p.strip()]
+    bad = [p for p in policy_list if p not in tunable]
+    if bad:
+        console.print(f"[red]Not tunable:[/red] {bad}. Choose from {tunable}")
+        raise typer.Exit(code=1)
+
+    ds = _resolve_dataset(dataset, seed=42)
+    selected = [scenarios_map[s] for s in scenario_list]
+    seeds_for_test = tuple(int(x) for x in test_seeds.split(",") if x.strip())
+    rows: list[dict[str, Any]] = []
+    history_frames: list[pd.DataFrame] = []
+
+    for gen in range(1, generations + 1):
+        console.print(f"[bold]Generation {gen}/{generations}[/bold]")
+        for pid in policy_list:
+            cfg = ImprovementConfig(
+                rounds=rounds,
+                candidates_per_round=candidates,
+                test_seeds=seeds_for_test,
+                rng_seed=seed + 1000 * gen,
+            )
+            res = improve_policy(
+                ds, selected, pid, settings, cfg, persist=persist,
+                progress=lambda m: console.print(escape(m)),
+            )
+            hist = res.history.copy()
+            hist["generation"] = gen
+            history_frames.append(hist)
+            rows.append(
+                {
+                    "generation": gen,
+                    "policy": pid,
+                    "default": res.default_test_net_cost,
+                    "tuned": res.final_test_net_cost,
+                    "gain": res.gain_vs_default,
+                    "saved": res.persisted,
+                    "params": res.final_params,
+                }
+            )
+
+    table = Table(title="Self-improvement results (net cost on unseen test seeds, lower is better)", box=box.SIMPLE_HEAD)
+    for header, justify in [("Gen", "right"), ("Policy", "left"), ("Default", "right"), ("Tuned", "right"), ("Gain", "right"), ("Saved", "left"), ("Params", "left")]:
+        table.add_column(header, justify=justify)  # type: ignore[arg-type]
+    for r in rows:
+        table.add_row(
+            str(r["generation"]),
+            r["policy"],
+            f"{r['default']:,.0f}",
+            f"{r['tuned']:,.0f}",
+            f"{r['gain']:+,.0f}",
+            "yes" if r["saved"] else "no",
+            ", ".join(f"{k}={v}" for k, v in r["params"].items()),
+        )
+    console.print(table)
+    out_dir = settings.artifacts_dir / "improvement"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    pd.concat(history_frames, ignore_index=True).to_csv(out_dir / "history.csv", index=False)
+    console.print(f"History: {out_dir / 'history.csv'}")
+    if persist:
+        from app.improvement import tuned_store_path
+
+        console.print(
+            f"Tuned store: {tuned_store_path()} — rerun `logisticsbt backtest -p ...,<policy>_tuned` to compare."
+        )
 
 
 @app.command()

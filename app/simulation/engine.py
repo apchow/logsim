@@ -245,6 +245,7 @@ class ReverseLogisticsSimulator:
         self._step_delta = StepMetricsDelta()
         self._cumulative = StepMetricsDelta()
         self._epoch_index = 0
+        self._overflow_by_day: dict[int, int] = {}
         self._last_sim_time = 0.0
         self._last_day_reset = -1
         self._finalized = False
@@ -709,6 +710,20 @@ class ReverseLogisticsSimulator:
             if rec is None or rec.status != OrderStatus.PENDING:
                 continue
             if item.action_type == "overflow_carrier":
+                cap = self.settings.overflow_carrier_max_per_day
+                day = int(self.env.now // 1440.0)
+                if cap is not None and self._overflow_by_day.get(day, 0) >= cap:
+                    # Carrier capacity exhausted: the order stays pending for a later epoch.
+                    self.event_log.append(
+                        timestamp_minute=self.env.now,
+                        event_type=EventType.EXCEPTION_RAISED,
+                        entity_id=rec.order.order_id,
+                        entity_type="overflow_capacity_exhausted",
+                        order_id=rec.order.order_id,
+                        payload={"day": day, "cap": cap},
+                    )
+                    continue
+                self._overflow_by_day[day] = self._overflow_by_day.get(day, 0) + 1
                 rec.status = OrderStatus.ASSIGNED
                 if rec.order.order_id in self._visible_pending_ids:
                     self._visible_pending_ids.remove(rec.order.order_id)

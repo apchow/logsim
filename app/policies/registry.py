@@ -13,9 +13,33 @@ from app.policies.rules.greedy_cost import GreedyCostPolicy
 from app.policies.rules.nearest import NearestVehiclePolicy
 from app.policies.rules.replay import CurrentPolicyReplay, DoNothingPolicy
 
+TUNED_SUFFIX = "_tuned"
+
+_RULE_BUILDERS: dict[str, type[BasePolicy]] = {
+    "do_nothing": DoNothingPolicy,
+    "current_replay": CurrentPolicyReplay,
+    "fifo_edf": FIFODispatchPolicy,
+    "nearest_resource": NearestVehiclePolicy,
+    "fixed_batch": FixedBatchDispatchPolicy,
+    "greedy_cost": GreedyCostPolicy,
+    "ortools_optimizer": ORToolsDispatchPolicy,
+    "ml_risk_scorer": MLRiskDispatchPolicy,
+}
+
+
+def tuned_policy_ids() -> list[str]:
+    """IDs of self-improved variants present in the tuned-parameter store."""
+    from app.improvement.store import load_tuned
+
+    return [f"{pid}{TUNED_SUFFIX}" for pid in sorted(load_tuned())]
+
 
 def available_policy_ids() -> list[str]:
-    """Return canonical list of all registered policy IDs."""
+    """Return canonical list of all registered policy IDs (plus any `*_tuned` variants)."""
+    return [*_base_policy_ids(), *tuned_policy_ids()]
+
+
+def _base_policy_ids() -> list[str]:
     return [
         "do_nothing",
         "current_replay",
@@ -39,19 +63,35 @@ def build_policy(
 
         return RLPPOPolicy(model_path=ppo_model_path)
 
-    builders: dict[str, type[BasePolicy]] = {
-        "do_nothing": DoNothingPolicy,
-        "current_replay": CurrentPolicyReplay,
-        "fifo_edf": FIFODispatchPolicy,
-        "nearest_resource": NearestVehiclePolicy,
-        "fixed_batch": FixedBatchDispatchPolicy,
-        "greedy_cost": GreedyCostPolicy,
-        "ortools_optimizer": ORToolsDispatchPolicy,
-        "ml_risk_scorer": MLRiskDispatchPolicy,
-    }
-    cls = builders.get(policy_id)
+    if policy_id.endswith(TUNED_SUFFIX):
+        return _build_tuned(policy_id)
+
+    cls = _RULE_BUILDERS.get(policy_id)
     if cls is None:
         raise ValueError(
             f"Unknown policy_id='{policy_id}'. Available: {', '.join(available_policy_ids())}"
         )
     return cls()
+
+
+def build_policy_with_params(base_policy_id: str, params: dict[str, float | int]) -> BasePolicy:
+    """Instantiate a rule policy with explicit constructor parameters."""
+    cls = _RULE_BUILDERS.get(base_policy_id)
+    if cls is None:
+        raise ValueError(f"Unknown base policy_id='{base_policy_id}'")
+    return cls(**params)  # type: ignore[call-arg]
+
+
+def _build_tuned(policy_id: str) -> BasePolicy:
+    from app.improvement.store import load_tuned
+
+    base_id = policy_id.removesuffix(TUNED_SUFFIX)
+    entry = load_tuned().get(base_id)
+    if entry is None:
+        raise ValueError(
+            f"No tuned parameters stored for '{base_id}'. Run `logisticsbt improve -p {base_id}` first."
+        )
+    pol = build_policy_with_params(base_id, entry.params)
+    pol.policy_id = policy_id
+    pol.policy_version = f"tuned-gen{entry.generation}"
+    return pol

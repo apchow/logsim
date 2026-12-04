@@ -25,6 +25,30 @@ uv run logisticsbt backtest --routing-provider osrm
 uv run logisticsbt report
 ```
 
+### Compare many strategies in one run
+
+```bash
+uv run logisticsbt backtest \
+  --policies current_replay,fifo_edf,nearest_resource,fixed_batch,greedy_cost,ortools_optimizer,do_nothing \
+  --scenarios baseline_normal,peak_surge_breakdown,storm_tight_sla \
+  --seeds 101,202,303,404,505
+```
+
+Prints a per-scenario leaderboard and an overall ranking, ranked on **net cost after recovery** (lower is better). Paired uplifts vs. the baseline use Holm-corrected p-values. Full output is written to `artifacts/results/<experiment>/leaderboard.csv` and `leaderboard_overall.csv`.
+
+> `total_cost` excludes recovered value, so it favours doing nothing (unserved orders cost less than serving them). Use it only as a cost-side diagnostic, not for ranking.
+
+### Self-improvement loop
+
+```bash
+uv run logisticsbt improve --generations 2 --rounds 4 --overflow-cap-per-day 15
+uv run logisticsbt backtest -p fifo_edf,fifo_edf_tuned,greedy_cost,greedy_cost_tuned --overflow-cap-per-day 15
+```
+
+`improve` tunes the parameters of the rule policies (`greedy_cost`, `fifo_edf`, `nearest_resource`, `fixed_batch`). Each round proposes candidates, scores them on fresh training seeds, and accepts one only if it also wins on fresh held-out seeds (positive, consistent, p ≤ 0.10, no extra constraint violations). After the last round the result is checked on separate test seeds and saved to `configs/tuned_policies.yaml` only if it beats both the starting point and the defaults. Saved winners appear automatically as `<policy>_tuned` strategies in every later `backtest`, and the next `improve` run warm-starts from them.
+
+The overflow carrier (3PL) is **unlimited by default**, which makes leaning on it look very profitable. Use `--overflow-cap-per-day N` to model finite capacity; the committed tuned parameters were trained with a cap of 15/day and record that assumption in the YAML.
+
 Launch UI, API, and MCP Server:
 
 ```bash
