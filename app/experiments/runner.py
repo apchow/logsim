@@ -14,6 +14,7 @@ import pandas as pd
 from app.config import AppSettings, compute_config_hash
 from app.domain.entities import ExperimentRun, NetworkDataset, Scenario
 from app.evaluation.kpi import compute_kpis
+from app.evaluation.leaderboard import build_leaderboard, build_overall_leaderboard
 from app.evaluation.reporting import (
     export_results_csv,
     export_results_parquet,
@@ -154,6 +155,9 @@ class BacktestSuiteResult(TypedDict):
     results_df: pd.DataFrame
     summary_df: pd.DataFrame
     comparison_df: pd.DataFrame
+    leaderboard_df: pd.DataFrame
+    overall_df: pd.DataFrame
+    leaderboard_csv_path: Path
     csv_path: Path
     parquet_path: Path
     html_path: Path
@@ -209,10 +213,16 @@ def run_backtest_suite(
     results_df = pd.DataFrame(rows)
     summary_df = summarize_across_seeds(results_df)
     comparison_df = compare_policies_paired(results_df, baseline_policy_id=baseline_policy_id)
+    leaderboard_df = build_leaderboard(results_df, comparison_df, baseline_policy_id=baseline_policy_id)
+    overall_df = build_overall_leaderboard(leaderboard_df)
 
     res_dir = settings.artifacts_dir / "results" / experiment_name
     rep_dir = settings.artifacts_dir / "reports" / experiment_name
     csv_path = export_results_csv(results_df, res_dir / "kpi_results.csv")
+    res_dir.mkdir(parents=True, exist_ok=True)
+    leaderboard_csv_path = res_dir / "leaderboard.csv"
+    leaderboard_df.to_csv(leaderboard_csv_path, index=False)
+    overall_df.to_csv(res_dir / "leaderboard_overall.csv", index=False)
     pq_path = export_results_parquet(results_df, res_dir / "kpi_results.parquet")
     html_path = generate_html_report(
         results_df, summary_df, comparison_df, rep_dir / "report.html", baseline_policy_id
@@ -227,6 +237,9 @@ def run_backtest_suite(
         "results_df": results_df,
         "summary_df": summary_df,
         "comparison_df": comparison_df,
+        "leaderboard_df": leaderboard_df,
+        "overall_df": overall_df,
+        "leaderboard_csv_path": Path(leaderboard_csv_path),
         "csv_path": Path(csv_path),
         "parquet_path": Path(pq_path),
         "html_path": Path(html_path),

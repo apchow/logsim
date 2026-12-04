@@ -6,7 +6,9 @@ import json
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Any
 
+import pandas as pd
 import typer
+from rich import box
 from rich.console import Console
 from rich.table import Table
 
@@ -208,6 +210,69 @@ def train(
     console.print(f"[green]Trained PPO agent:[/green] {res}")
 
 
+def _print_leaderboard(leaderboard: Any, overall: Any, baseline: str) -> None:
+    """Render per-scenario and overall strategy rankings (objective: net cost after recovery).
+
+    Full detail (std, violations, CIs) is in leaderboard.csv; this view is the at-a-glance ranking.
+    `*` on Δ marks a Holm-corrected p < 0.05. Verdicts are in leaderboard.csv.
+    """
+    console.print(
+        "[dim]Objective: net cost after recovery (lower is better). "
+        "total_cost excludes recovered value and is not used for ranking. "
+        "Δ = improvement vs baseline, + is better (* = Holm p < 0.05).[/dim]"
+    )
+    for scenario_id, grp in leaderboard.groupby("scenario_id", sort=True):
+        table = Table(title=f"{scenario_id} (baseline: {baseline})", box=box.SIMPLE_HEAD)
+        for header, justify, min_w in [
+            ("#", "right", 1),
+            ("Policy", "left", 14),
+            ("Net cost", "right", 9),
+            ("On-time", "right", 7),
+            ("Fill", "right", 6),
+            ("Δ vs base", "right", 10),
+            ("p (Holm)", "right", 8),
+        ]:
+            table.add_column(header, justify=justify, min_width=min_w, no_wrap=True)  # type: ignore[arg-type]
+        for _, r in grp.iterrows():
+            sig = bool(not pd.isna(r["p_value_holm"]) and r["p_value_holm"] < 0.05)
+            table.add_row(
+                str(int(r["rank"])),
+                str(r["policy_id"]),
+                f"{r['net_cost_mean']:,.0f}",
+                f"{r['on_time_rate_mean']:.1%}",
+                f"{r['fill_rate_mean']:.1%}",
+                ""
+                if pd.isna(r["delta_vs_baseline"])
+                else f"{r['delta_vs_baseline']:+,.0f}{'*' if sig and r['policy_id'] != baseline else ''}",
+                "" if pd.isna(r["p_value_holm"]) else f"{r['p_value_holm']:.3f}",
+            )
+        console.print(table)
+
+    if not overall.empty:
+        table = Table(title="Overall ranking (mean rank across scenarios)", box=box.SIMPLE_HEAD)
+        for header, justify in [
+            ("#", "right"),
+            ("Policy", "left"),
+            ("Mean rank", "right"),
+            ("Wins", "right"),
+            ("Net cost", "right"),
+            ("On-time", "right"),
+            ("Fill", "right"),
+        ]:
+            table.add_column(header, justify=justify, no_wrap=True)  # type: ignore[arg-type]
+        for _, r in overall.iterrows():
+            table.add_row(
+                str(int(r["rank"])),
+                str(r["policy_id"]),
+                f"{r['mean_rank']:.2f}",
+                f"{int(r['wins'])}/{int(r['scenarios'])}",
+                f"{r['net_cost_mean']:,.0f}",
+                f"{r['on_time_rate_mean']:.1%}",
+                f"{r['fill_rate_mean']:.1%}",
+            )
+        console.print(table)
+
+
 @app.command()
 def backtest(
     policies: Annotated[
@@ -282,6 +347,8 @@ def backtest(
     console.print(
         f"[green]Completed {len(out['runs'])} runs[/green] for experiment '{experiment}'."
     )
+    _print_leaderboard(out["leaderboard_df"], out["overall_df"], baseline)
+    console.print(f"Leaderboard: {out['leaderboard_csv_path']}")
     console.print(f"CSV:     {out['csv_path']}")
     console.print(f"Parquet: {out['parquet_path']}")
     console.print(f"HTML:    {out['html_path']}")

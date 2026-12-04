@@ -25,6 +25,19 @@ uv run logisticsbt backtest --routing-provider osrm
 uv run logisticsbt report
 ```
 
+### Compare many strategies in one run
+
+```bash
+uv run logisticsbt backtest \
+  --policies current_replay,fifo_edf,nearest_resource,fixed_batch,greedy_cost,ortools_optimizer,do_nothing \
+  --scenarios baseline_normal,peak_surge_breakdown,storm_tight_sla \
+  --seeds 101,202,303,404,505
+```
+
+Prints a per-scenario leaderboard and an overall ranking, ranked on **net cost after recovery** (lower is better). Paired uplifts vs. the baseline use Holm-corrected p-values. Full output is written to `artifacts/results/<experiment>/leaderboard.csv` and `leaderboard_overall.csv`.
+
+> `total_cost` excludes recovered value, so it favours doing nothing (unserved orders cost less than serving them). Use it only as a cost-side diagnostic, not for ranking.
+
 Launch UI, API, and MCP Server:
 
 ```bash
