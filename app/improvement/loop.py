@@ -190,9 +190,13 @@ def improve_policy(
         proposals = [p for p in proposals if p != incumbent]
         # De-duplicate while keeping order.
         seen: set[tuple[Any, ...]] = set()
-        proposals = [
-            p for p in proposals if not (tuple(sorted(p.items())) in seen or seen.add(tuple(sorted(p.items()))))
-        ]
+        unique: list[dict[str, float | int]] = []
+        for cand_params in proposals:
+            key = tuple(sorted(cand_params.items()))
+            if key not in seen:
+                seen.add(key)
+                unique.append(cand_params)
+        proposals = unique
 
         inc_train = evaluate_params(dataset, scenarios, policy_id, incumbent, train, settings)
         inc_train_cost = float(inc_train["net_cost"].mean())
