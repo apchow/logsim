@@ -20,7 +20,7 @@ Version 0.2.0. Dual-licensed: AGPL-3.0-or-later or commercial.
 | Licensing | AGPL-3.0 `LICENSE` (verbatim from gnu.org, sha256 `0d96a4ff…`) + `COMMERCIAL-LICENSE.md` + `CLA.md`; CI `cla` job enforces the CLA on outside PRs | `.github/workflows/cla.yml` |
 | Bring your own data | `logisticsbt evaluate --bundle DIR` writes a reproducible pilot report | `docs/bring-your-own-data.md`, `examples/byod_template/`, `tests/test_bundle_evaluate.py` |
 | Business kit | Pilot scope, pricing **hypotheses**, outreach templates (nothing sent) | `docs/business/` |
-| Game | "Dispatch Desk" in the private repo `apchow/logsim-dispatch` | that repo's README |
+| Game | "Dispatch Desk" in the private repo `apchow/logsim-dispatch` (draft PR #1); pins logsim `e946825` | that repo's README |
 
 ## How to run
 
@@ -67,10 +67,10 @@ and, if results move, `uv run logisticsbt benchmark` (commit the new `docs/resul
    (`routing_source`), but no real OSRM/GraphHopper server has ever been exercised by the tests.
 8. **No VRP benchmark.** Validation covers the tour builder (TSPLIB `pr107`, 0.70 % over optimum) but not CVRP/VRPTW,
    because the engine is not a VRP solver. Disruption overlays have no hand-computed case.
-9. **Benchmark reproduction on GitHub.** The first run of the `benchmark-reproduction` job (run 48641618024)
-   matched the config hash but **failed** because PPO training produced different weights on GitHub's CPUs,
-   which changed the `ppo_agent` rows and therefore the all-policy hash. `--verify` now compares every
-   deterministic policy exactly (per-policy hashes) and reports PPO drift as a note. Re-run status: see PR #2.
+9. **Benchmark reproduction on GitHub: reproduced (deterministic policies).** Run 48645632236 on `ubuntu-latest`
+   matched the config hash, all 20 dataset hashes and the results of all 8 deterministic policies exactly. PPO
+   weights differ across CPUs, so `ppo_agent` rows differ (reported as a note, not a failure). Making PPO
+   bit-reproducible across machines would need committed weights or deterministic torch kernels.
 10. **Pricing is untested.** `docs/business/PRICING.md` figures are effort-based hypotheses, not market data.
     Record quotes and responses from the first discovery calls and revise them.
 11. **`examples/demo/` is outbound-shaped** (depot → customer, 2-hour windows), so every policy scores 0 % on time on
