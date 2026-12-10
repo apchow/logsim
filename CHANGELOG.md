@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- Bring-your-own-data `locations.csv` accepts `lat`/`lon` columns instead of `x_km`/`y_km`; they are projected to planar km around the centroid (equirectangular). (#5)
+
 ## 0.2.0 (2026-12-10)
 
 First public, licensed release: from an MVP to a reproducible research tool with a business track.

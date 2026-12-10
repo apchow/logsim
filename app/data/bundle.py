@@ -9,6 +9,9 @@ documented format and the code can't drift apart. Unlike the older demo loader i
   :class:`BundleReport` and printed at the top of the pilot report;
 * unknown columns, dangling references and malformed values fail with the file and row.
 
+``locations`` may give ``lat``/``lon`` (degrees) instead of ``x_km``/``y_km``; they are projected to
+planar km around the centroid (see :func:`_project_lat_lon`).
+
 An optional ``bundle.json`` may hold ``{"name": ..., "synthetic": true}``; data are treated as real
 (``is_synthetic=False``) unless it says otherwise.
 """
@@ -49,6 +52,8 @@ OPTIONAL_TABLES = ("lanes", "drivers", "calendars", "inventory")
 _ORDER_TIMESTAMP_COLUMNS = {"created_at", "available_at", "promise_at", "promise_date", "schema_version"}
 
 DEFAULT_SHIFT_MINUTES = 540.0
+
+EARTH_RADIUS_KM = 6371.0
 
 M = TypeVar("M", bound=BaseModel)
 
@@ -105,8 +110,14 @@ def _read_rows(path: Path) -> list[dict[str, Any]]:
     return [{k: _clean(v) for k, v in row.items()} for row in df.to_dict(orient="records")]
 
 
-def _parse_models(path: Path, model: type[M], extra_ok: set[str] | None = None) -> list[M]:
-    rows = _read_rows(path)
+def _parse_models(
+    path: Path,
+    model: type[M],
+    extra_ok: set[str] | None = None,
+    rows: list[dict[str, Any]] | None = None,
+) -> list[M]:
+    if rows is None:
+        rows = _read_rows(path)
     allowed = set(model.model_fields) | (extra_ok or set())
     if rows:
         unknown = sorted(set(rows[0]) - allowed)
@@ -126,6 +137,53 @@ def _parse_models(path: Path, model: type[M], extra_ok: set[str] | None = None) 
     if not out:
         raise BundleError(f"{path.name}: no rows")
     return out
+
+
+def _project_lat_lon(name: str, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Replace ``lat``/``lon`` with planar ``x_km``/``y_km``.
+
+    Equirectangular projection around the centroid: ``x = R * dlon * cos(lat0)`` and
+    ``y = R * dlat``, with the origin at the mean latitude and the (circular) mean longitude.
+    Over a city or metro area the straight-line distances stay well within 1 % of haversine.
+    """
+    if not {"lat", "lon"} <= set(rows[0]):
+        raise BundleError(f"{name}: lat and lon must be given together")
+    points: list[tuple[float, float]] = []
+    for i, row in enumerate(rows, start=2):  # row 1 is the header
+        # Empty x_km/y_km cells (e.g. from the blank template) count as absent.
+        if row.get("x_km") is not None or row.get("y_km") is not None:
+            raise BundleError(f"{name} row {i}: give either x_km/y_km or lat/lon, not both")
+        try:
+            lat, lon = float(row["lat"]), float(row["lon"])
+        except (TypeError, ValueError):
+            raise BundleError(f"{name} row {i} [lat/lon]: need numbers in degrees") from None
+        if not (-90.0 <= lat <= 90.0 and -180.0 <= lon <= 180.0):
+            raise BundleError(f"{name} row {i} [lat/lon]: ({lat}, {lon}) is out of range")
+        points.append((lat, lon))
+    lat0 = sum(lat for lat, _ in points) / len(points)
+    lon0 = math.degrees(
+        math.atan2(
+            sum(math.sin(math.radians(lon)) for _, lon in points),
+            sum(math.cos(math.radians(lon)) for _, lon in points),
+        )
+    )
+    x_scale = EARTH_RADIUS_KM * math.cos(math.radians(lat0))
+    out: list[dict[str, Any]] = []
+    for row, (lat, lon) in zip(rows, points, strict=True):
+        dlon = (lon - lon0 + 180.0) % 360.0 - 180.0  # shortest way round, also across 180 deg
+        projected = {k: v for k, v in row.items() if k not in ("lat", "lon")}
+        projected["x_km"] = x_scale * math.radians(dlon)
+        projected["y_km"] = EARTH_RADIUS_KM * math.radians(lat - lat0)
+        out.append(projected)
+    return out
+
+
+def _parse_locations(path: Path) -> list[Location]:
+    """Locations with planar ``x_km``/``y_km``, or with ``lat``/``lon`` projected to km."""
+    rows = _read_rows(path)
+    if rows and {"lat", "lon"} & set(rows[0]):
+        rows = _project_lat_lon(path.name, rows)
+    return _parse_models(path, Location, rows=rows)
 
 
 def _parse_orders(path: Path) -> list[Order]:
@@ -218,7 +276,7 @@ def load_bundle(bundle_dir: str | Path, dataset_id: str | None = None) -> tuple[
 
     loaded = list(REQUIRED_TABLES)
     defaults: list[str] = []
-    locations = _parse_models(path("locations"), Location)
+    locations = _parse_locations(path("locations"))
     vehicles = _parse_models(path("vehicles"), Vehicle)
     skus = _parse_models(path("skus"), SKU)
     orders = _parse_orders(path("orders"))
