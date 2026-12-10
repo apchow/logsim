@@ -153,6 +153,21 @@ def run_evaluation(
     }
 
 
+def _recommended(result: dict[str, Any], scn: str) -> tuple[dict[str, Any], dict[str, Any]]:
+    """(baseline row, recommended row): the highest on-time policy that serves at least as many orders as the
+    baseline and has no hard-constraint violations; ties (within 0.05 pp) go to the cheaper policy."""
+    base = result["config"]["evaluate"]["baseline"]
+    rows = {r["policy_id"]: r for r in result["summary"] if r["scenario_id"] == scn}
+    b = rows[base]
+    serving = [
+        r for r in rows.values()
+        if r["fill_rate"]["mean"] >= b["fill_rate"]["mean"] - 1e-9
+        and (r["policy_id"] == base or r["constraint_violations"]["mean"] <= 0.5)
+    ]
+    best = max(serving, key=lambda r: (round(r["on_time_delivery_rate"]["mean"], 4), -r["total_cost"]["mean"]))
+    return b, best
+
+
 def _findings(result: dict[str, Any]) -> list[str]:
     """Plain-language, data-derived findings per scenario (no claims the numbers don't support)."""
     cfg = result["config"]["evaluate"]
@@ -161,10 +176,7 @@ def _findings(result: dict[str, Any]) -> list[str]:
     out: list[str] = []
     for scn in cfg["scenarios"]:
         rows = {r["policy_id"]: r for r in result["summary"] if r["scenario_id"] == scn}
-        b = rows[base]
-        serving = [r for r in rows.values() if r["fill_rate"]["mean"] >= b["fill_rate"]["mean"] - 1e-9]
-        # Highest on-time rate; ties (within 0.05 pp) go to the cheaper policy.
-        best = max(serving, key=lambda r: (round(r["on_time_delivery_rate"]["mean"], 4), -r["total_cost"]["mean"]))
+        b, best = _recommended(result, scn)
         line = (
             f"- **{scn}**: your current rule (`{base}`) is {100 * b['on_time_delivery_rate']['mean']:.1f} % on time "
             f"at {b['total_cost']['mean']:,.0f} cost units."
@@ -188,6 +200,169 @@ def _findings(result: dict[str, Any]) -> list[str]:
             line += f" Hard-constraint violations: {', '.join(f'`{p}`' for p in bad)} — treat their numbers as invalid."
         out.append(line)
     return out
+
+
+@dataclass(frozen=True)
+class Economics:
+    """The customer's own numbers that turn simulated differences into money. All optional except volume."""
+
+    annual_orders: int
+    currency: str = "cost units"
+    currency_per_cost_unit: float = 1.0
+    value_per_on_time_order: float | None = None
+
+    def __post_init__(self) -> None:
+        if self.annual_orders < 1:
+            raise ValueError("annual_orders must be at least 1")
+        if not math.isfinite(self.currency_per_cost_unit) or self.currency_per_cost_unit <= 0:
+            raise ValueError("currency_per_cost_unit must be a positive number")
+        if self.value_per_on_time_order is not None and (
+            not math.isfinite(self.value_per_on_time_order) or self.value_per_on_time_order < 0
+        ):
+            raise ValueError("value_per_on_time_order must be zero or more")
+
+
+def _paired(result: dict[str, Any], scn: str, pid: str, metric: str) -> dict[str, Any] | None:
+    return next(
+        (c for c in result["comparison"] if c["scenario_id"] == scn and c["policy_id"] == pid and c["metric"] == metric),
+        None,
+    )
+
+
+def impact_projection(result: dict[str, Any], econ: Economics) -> dict[str, Any]:
+    """Scale each scenario's paired difference (recommended policy vs baseline) to a year of the customer's volume.
+
+    Uses only numbers already in the result, so the simulation hashes are unchanged. Intervals are the paired 95 %
+    t-intervals scaled linearly; the total's interval adds the two bounds, which is conservative, not a joint CI.
+    """
+    sim_orders = int(result["bundle"]["counts"]["orders"])
+    scale = econ.annual_orders / sim_orders
+    rows: list[dict[str, Any]] = []
+    for scn in result["config"]["evaluate"]["scenarios"]:
+        b, best = _recommended(result, scn)
+        row: dict[str, Any] = {
+            "scenario_id": scn,
+            "recommended_policy": best["policy_id"],
+            "cost_per_order_now": b["total_cost"]["mean"] / sim_orders * econ.currency_per_cost_unit,
+            "cost_per_order_after": best["total_cost"]["mean"] / sim_orders * econ.currency_per_cost_unit,
+        }
+        if best["policy_id"] == b["policy_id"]:
+            row.update(cost_saving=None, extra_on_time_orders=None, on_time_value=None, total=None)
+            rows.append(row)
+            continue
+        cost = _paired(result, scn, best["policy_id"], "total_cost")
+        otd = _paired(result, scn, best["policy_id"], "on_time_delivery_rate")
+        if cost is None or otd is None:
+            raise ValueError(f"{scn}: no paired comparison for {best['policy_id']}")
+        k = scale * econ.currency_per_cost_unit
+        # total_cost uplift is baseline - policy (positive = cheaper); on-time uplift is policy - baseline
+        row["cost_saving"] = {"mean": cost["uplift_abs"] * k, "low": cost["ci_95_low"] * k,
+                              "high": cost["ci_95_high"] * k, "p_holm": cost["p_value_holm"]}
+        row["extra_on_time_orders"] = {"mean": otd["uplift_abs"] * econ.annual_orders,
+                                       "low": otd["ci_95_low"] * econ.annual_orders,
+                                       "high": otd["ci_95_high"] * econ.annual_orders, "p_holm": otd["p_value_holm"]}
+        if econ.value_per_on_time_order is not None:
+            v = econ.value_per_on_time_order
+            e = row["extra_on_time_orders"]
+            row["on_time_value"] = {"mean": e["mean"] * v, "low": e["low"] * v, "high": e["high"] * v}
+        else:
+            row["on_time_value"] = None
+        parts = [row["cost_saving"]] + ([row["on_time_value"]] if row["on_time_value"] else [])
+        row["total"] = {key: sum(x[key] for x in parts) for key in ("mean", "low", "high")}
+        rows.append(row)
+    return {
+        "economics": {
+            "annual_orders": econ.annual_orders,
+            "currency": econ.currency,
+            "currency_per_cost_unit": econ.currency_per_cost_unit,
+            "value_per_on_time_order": econ.value_per_on_time_order,
+            "simulated_orders": sim_orders,
+        },
+        "scenarios": rows,
+    }
+
+
+def _rates(result: dict[str, Any]) -> str:
+    sim = result["config"]["simulation"]
+    names = {
+        "late_penalty_per_hour": "per late hour",
+        "unserved_penalty_per_order": "per unserved return",
+        "violation_penalty_per_attempt": "per constraint breach",
+        "stockout_penalty_per_unit": "per stockout unit",
+    }
+    return ", ".join(f"{sim[k]:g} cost units {v}" for k, v in names.items() if k in sim)
+
+
+def _money(x: float, cur: str) -> str:
+    sign = "-" if x < 0 else ""
+    return f"{sign}{abs(x):,.0f} {cur}"
+
+
+def _range(cell: dict[str, float], cur: str) -> str:
+    return f"**{_money(cell['mean'], cur)}** ({_money(cell['low'], cur)} to {_money(cell['high'], cur)})"
+
+
+def render_impact(result: dict[str, Any]) -> list[str]:
+    imp = result.get("impact")
+    if not imp:
+        return [
+            "## Projected annual impact",
+            "",
+            "_Not computed. Re-run with `--annual-orders N` (and optionally `--currency`, `--currency-per-cost-unit`, "
+            "`--value-per-on-time-order`) to turn the differences below into a yearly figure._",
+            "",
+        ]
+    e = imp["economics"]
+    cur = e["currency"]
+    lines = [
+        "## Projected annual impact",
+        "",
+        f"Scaled from {e['simulated_orders']} simulated orders to **{e['annual_orders']:,} orders a year**, "
+        f"at {e['currency_per_cost_unit']:g} {cur} per simulated cost unit. Each row assumes every day of the year "
+        "looks like that scenario, so read the rows as a range, not a sum. Brackets are 95 % intervals.",
+        "",
+        "| scenario | switch to | cost per return, now → after | operating cost saved / year "
+        "| extra on-time returns / year |"
+        + (" value of those / year | total / year |" if e["value_per_on_time_order"] is not None else ""),
+        "|---|---|---|---|---|" + ("---|---|" if e["value_per_on_time_order"] is not None else ""),
+    ]
+    for r in imp["scenarios"]:
+        per = f"{r['cost_per_order_now']:,.2f} → {r['cost_per_order_after']:,.2f} {cur}"
+        if r["cost_saving"] is None:
+            lines.append(f"| {r['scenario_id']} | keep current rule | {per} | 0 | 0 |"
+                         + (" 0 | 0 |" if e["value_per_on_time_order"] is not None else ""))
+            continue
+        x = r["extra_on_time_orders"]
+        cells = [
+            r["scenario_id"], f"`{r['recommended_policy']}`", per, _range(r["cost_saving"], cur),
+            f"**{x['mean']:,.0f}** ({x['low']:,.0f} to {x['high']:,.0f})",
+        ]
+        if e["value_per_on_time_order"] is not None:
+            cells += [_range(r["on_time_value"], cur), _range(r["total"], cur)]
+        lines.append("| " + " | ".join(cells) + " |")
+    lines += [
+        "",
+        "How to read this:",
+        "",
+        "- **Operating cost** is the simulator's total cost: transport, holding and processing, **plus penalties** "
+        f"charged at assumed rates: {_rates(result)}. "
+        "When penalties dominate, most of the saving is avoided lateness and unserved returns, valued at those "
+        "rates. **Check the cost per return against your real figure first**; if it is far off, set the rates "
+        "in `configs/base.yaml` to your own and re-run. A negative saving means the recommended rule costs more to run.",
+    ]
+    if e["value_per_on_time_order"] is not None:
+        lines.append(
+            f"- **Value of extra on-time returns** uses your figure of {e['value_per_on_time_order']:g} {cur} per "
+            "return (refunds issued sooner, fewer support contacts, kept customers). It comes **on top of** the "
+            "simulated late penalties, so set it to what lateness costs you beyond those."
+        )
+    lines += [
+        "- Linear scaling assumes your year looks like the simulated span. Seasonality, network changes and "
+        "growth are not modelled. A pilot calibrates this against your own history.",
+        "- The total's bracket adds the two bounds: it is wider than a joint interval, not narrower.",
+        "",
+    ]
+    return lines
 
 
 def render_pilot_markdown(result: dict[str, Any]) -> str:
@@ -220,11 +395,17 @@ def render_pilot_markdown(result: dict[str, Any]) -> str:
         "",
         *_findings(result),
         "",
+        *render_impact(result),
         "## Assumptions you should check",
         "",
         f"- **The baseline `{cfg['baseline']}` stands in for your current dispatch rule** (static sweeps at 10:00 and "
         "16:00). If your rule differs, a pilot replaces it with a faithful replay of your own decisions.",
-        "- Costs are in your data's cost units; nothing is converted to currency.",
+        "- Costs are in your data's cost units"
+        + (
+            f"; the impact section converts them at {result['impact']['economics']['currency_per_cost_unit']:g} "
+            f"{result['impact']['economics']['currency']} per unit."
+            if result.get("impact") else "; nothing is converted to currency."
+        ),
         *[f"- {d}" for d in bundle["defaults"]],
         *[f"- {n}" for n in result["scenario_notes"]],
         "- Known simulator limits: [validation page](https://github.com/apchow/logsim/blob/main/docs/validation.md) "

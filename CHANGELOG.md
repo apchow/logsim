@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- `evaluate --annual-orders N` (plus `--currency`, `--currency-per-cost-unit`, `--value-per-on-time-order`) adds a **Projected annual impact** section to the pilot report: the recommended switch per scenario, cost per return now and after, and yearly cost saved and extra on-time returns with 95 % intervals. It is computed from the paired comparisons, so the hashes and `--verify` are unchanged.
+
+### Changed
+- The recommended policy in pilot findings now excludes policies with hard-constraint violations. The committed example's findings are unchanged.
+- `examples/README.md` explains that `examples/demo/` is an ingestion fixture (outbound-shaped). Use `byod_template/` for evaluations.
+
 ## 0.2.0 (2026-12-10)
 
 First public, licensed release: from an MVP to a reproducible research tool with a business track.

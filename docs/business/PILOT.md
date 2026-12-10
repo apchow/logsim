@@ -18,7 +18,7 @@ logsim answers this by replaying your network and returns in a validated discret
 | 1 | **Data intake.** Export locations, vehicles, SKUs and 2–8 weeks of returns to the [bundle format](../bring-your-own-data.md). We provide the templates and a validation run. | Validated bundle, plus a data-quality memo listing every default or assumption |
 | 1–2 | **Calibration.** Compare simulated KPIs under your *actual* past dispatch decisions with what really happened (on-time rate, cost per order, miles). | Calibration table: simulated vs actual, with the gap explained |
 | 2–3 | **Policy comparison.** All built-in policies, plus up to two rules you describe, across normal, surge and disruption scenarios, at ≥ 20 seeds. | Pilot report: CIs, paired significance tests, constraint checks |
-| 3–4 | **Read-out.** A recommendation with expected impact ranges and what to watch if you roll it out. | 60-minute session, the final report, and a reproducible bundle with config and results hashes |
+| 3–4 | **Read-out.** A recommendation with a projected yearly impact in your currency (cost saved and extra on-time returns, with 95 % intervals, from your volume and your cost rates) and what to watch if you roll it out. | 60-minute session, the final report, and a reproducible bundle with config and results hashes |
 
 What makes it trustworthy:
 
@@ -31,6 +31,7 @@ What makes it trustworthy:
 - One data owner, about 4 hours across the pilot
 - A data export, which can be anonymized (IDs can be hashed; coordinates can be shifted as long as distances are kept)
 - A description of your current dispatch rule and any rules you want tested
+- Yearly return volume and, if you have them, your real cost per late hour, per unserved return and per return handled (these replace the simulator's assumed penalty rates)
 - If possible, a log of actual past dispatches (needed for calibration and a faithful baseline)
 
 ## Not included

@@ -2093,13 +2093,96 @@
     }
   },
   "config_hash": "7cdd5044c70b7040",
+  "impact": {
+    "economics": {
+      "annual_orders": 50000,
+      "currency": "cost units",
+      "currency_per_cost_unit": 1.0,
+      "simulated_orders": 40,
+      "value_per_on_time_order": null
+    },
+    "scenarios": [
+      {
+        "cost_per_order_after": 78.8702,
+        "cost_per_order_now": 131.84744999999998,
+        "cost_saving": {
+          "high": 2670298.125,
+          "low": 2627426.875,
+          "mean": 2648862.5,
+          "p_holm": 0.0
+        },
+        "extra_on_time_orders": {
+          "high": 24360.0,
+          "low": 24360.0,
+          "mean": 24360.0,
+          "p_holm": 0.0
+        },
+        "on_time_value": null,
+        "recommended_policy": "greedy_cost",
+        "scenario_id": "baseline_normal",
+        "total": {
+          "high": 2670298.125,
+          "low": 2627426.875,
+          "mean": 2648862.5
+        }
+      },
+      {
+        "cost_per_order_after": 117.6732,
+        "cost_per_order_now": 157.53134999999997,
+        "cost_saving": {
+          "high": 2457178.875,
+          "low": 1528636.1249999998,
+          "mean": 1992907.5,
+          "p_holm": 0.00364
+        },
+        "extra_on_time_orders": {
+          "high": 32295.0,
+          "low": 30560.0,
+          "mean": 31430.000000000004,
+          "p_holm": 0.0
+        },
+        "on_time_value": null,
+        "recommended_policy": "fixed_batch",
+        "scenario_id": "peak_surge_breakdown",
+        "total": {
+          "high": 2457178.875,
+          "low": 1528636.1249999998,
+          "mean": 1992907.5
+        }
+      },
+      {
+        "cost_per_order_after": 118.82570000000001,
+        "cost_per_order_now": 149.79555,
+        "cost_saving": {
+          "high": 1617082.0,
+          "low": 1479903.0,
+          "mean": 1548492.5000000002,
+          "p_holm": 0.0
+        },
+        "extra_on_time_orders": {
+          "high": 34865.0,
+          "low": 29020.0,
+          "mean": 31945.0,
+          "p_holm": 0.00042
+        },
+        "on_time_value": null,
+        "recommended_policy": "fixed_batch",
+        "scenario_id": "storm_tight_sla",
+        "total": {
+          "high": 1617082.0,
+          "low": 1479903.0,
+          "mean": 1548492.5000000002
+        }
+      }
+    ]
+  },
   "n_runs": 120,
   "provenance": {
-    "git_commit": "cda90f5",
+    "git_commit": "5ffdf68",
     "git_dirty": true,
     "numpy": "2.5.5",
     "python": "3.12.13",
-    "uv_lock_hash": "4b11093a7d8d185a"
+    "uv_lock_hash": "8fde4dae974adaba"
   },
   "results_sha256": "b87f5ff8dfe1bd2522146a4d400476d346ab7181b1323ee992392245f8db7831",
   "results_sha256_by_policy": {

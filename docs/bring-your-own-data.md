@@ -80,6 +80,32 @@ Each table is a `.csv` file (or `.parquet`) with a header row. **Column names ar
 - **Horizon:** the last promise time plus 12 hours, rounded up to whole days. Override it with `--horizon-minutes`.
 - **Statistics:** mean ± 95 % Student-t interval, paired t-tests against the baseline, Holm-Bonferroni correction.
 
+## Put a yearly figure on it
+
+Add your volume, and optionally your money figures, to get a **Projected annual impact** section:
+
+```bash
+uv run logisticsbt evaluate --bundle your_bundle --out artifacts/pilot \
+  --annual-orders 120000 --currency USD --currency-per-cost-unit 1.0 --value-per-on-time-order 4
+```
+
+| flag | meaning |
+|---|---|
+| `--annual-orders` | returns you handle per year; required for the section |
+| `--currency` | label for money (default `cost units`) |
+| `--currency-per-cost-unit` | what one simulated cost unit is worth; `1` if your costs are already in currency |
+| `--value-per-on-time-order` | what one more on-time return is worth to you **beyond** the simulated late penalty (sooner refunds, fewer support contacts, kept customers) |
+
+For each scenario the section shows:
+
+- the recommended switch: the best on-time policy that serves at least as many returns as your rule and breaks no hard constraint;
+- cost per return now and after the switch;
+- yearly operating cost saved and extra on-time returns, each with its 95 % interval.
+
+The figures scale the paired differences linearly to your volume. They don't change the simulation, its hashes or `--verify`.
+
+**Check the cost per return first.** Simulated cost includes penalties at assumed rates (`late_penalty_per_hour`, `unserved_penalty_per_order` and others in `configs/base.yaml`). If cost per return is far from what you actually pay, set those rates to your own and re-run. Otherwise the yearly figure mostly reflects the assumed penalties.
+
 ## Limits to keep in mind
 
 - Distances are planar unless you supply `lanes.csv`. Road networks can differ a lot.

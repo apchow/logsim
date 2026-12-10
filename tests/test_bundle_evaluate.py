@@ -115,3 +115,69 @@ def test_baseline_must_be_evaluated(tmp_path: Path) -> None:
     cfg = EvaluateConfig(seeds=(1, 2), scenarios=("baseline_normal",), policies=("fifo_edf", "greedy_cost"))
     with pytest.raises(ValueError, match="Baseline"):
         run_evaluation(ds, rep, cfg, tmp_path / "w", progress=False)
+
+
+def _committed() -> dict:
+    import json
+
+    return json.loads(EXAMPLE_REPORT.read_text(encoding="utf-8"))
+
+
+def test_impact_projection_scales_paired_differences() -> None:
+    from app.experiments.evaluate import Economics, _recommended, impact_projection
+
+    result = _committed()
+    hashes = (result["config_hash"], result["results_sha256"])
+    econ = Economics(annual_orders=120_000, currency="USD", currency_per_cost_unit=1.2, value_per_on_time_order=4.0)
+    imp = impact_projection(result, econ)
+    assert (result["config_hash"], result["results_sha256"]) == hashes  # projection never touches the run
+    n = result["bundle"]["counts"]["orders"]
+    for row in imp["scenarios"]:
+        b, best = _recommended(result, row["scenario_id"])
+        assert row["recommended_policy"] == best["policy_id"]
+        assert row["cost_per_order_now"] == pytest.approx(b["total_cost"]["mean"] / n * 1.2)
+        if row["cost_saving"] is None:
+            continue
+        cost = next(c for c in result["comparison"] if c["scenario_id"] == row["scenario_id"]
+                    and c["policy_id"] == best["policy_id"] and c["metric"] == "total_cost")
+        assert row["cost_saving"]["mean"] == pytest.approx(cost["uplift_abs"] * 120_000 / n * 1.2)
+        assert row["cost_saving"]["low"] <= row["cost_saving"]["mean"] <= row["cost_saving"]["high"]
+        assert row["on_time_value"]["mean"] == pytest.approx(row["extra_on_time_orders"]["mean"] * 4.0)
+        assert row["total"]["mean"] == pytest.approx(row["cost_saving"]["mean"] + row["on_time_value"]["mean"])
+
+
+def test_impact_section_rendered_only_with_economics() -> None:
+    from app.experiments.evaluate import Economics, impact_projection, render_pilot_markdown
+
+    result = _committed()
+    result.pop("impact", None)
+    assert "_Not computed. Re-run with `--annual-orders N`" in render_pilot_markdown(result)
+    result["impact"] = impact_projection(result, Economics(annual_orders=50_000, currency="EUR"))
+    md = render_pilot_markdown(result)
+    assert "**50,000 orders a year**" in md
+    assert "EUR" in md and "value of those / year" not in md  # no on-time value column unless given
+    assert "8 cost units per late hour" in md
+
+
+@pytest.mark.parametrize("kwargs", [
+    {"annual_orders": 0},
+    {"annual_orders": 10, "currency_per_cost_unit": 0.0},
+    {"annual_orders": 10, "currency_per_cost_unit": float("nan")},
+    {"annual_orders": 10, "value_per_on_time_order": -1.0},
+])
+def test_economics_rejects_bad_input(kwargs: dict) -> None:
+    from app.experiments.evaluate import Economics
+
+    with pytest.raises(ValueError):
+        Economics(**kwargs)
+
+
+def test_cli_money_flags_need_annual_orders(tmp_path: Path) -> None:
+    from typer.testing import CliRunner
+
+    from app.cli.main import app
+
+    r = CliRunner().invoke(app, ["evaluate", "--bundle", str(EXAMPLE), "--out", str(tmp_path),
+                                 "--value-per-on-time-order", "3"])
+    assert r.exit_code == 2
+    assert "need --annual-orders" in r.output
