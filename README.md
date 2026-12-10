@@ -52,4 +52,6 @@ GEMINI_API_KEY=your-api-key-here
 
 When set, clicking **Analyze Results with Gemini API** in the Gradio dashboard or calling `POST /analyze` calls the Gemini model named by `GEMINI_MODEL` (default `gemini-2.5-flash`; model IDs are retired over time, so check the [current list](https://ai.google.dev/gemini-api/docs/models)) via `google-genai` under an 8s timeout, automatically falling back to deterministic quantitative KPI narration when offline or unconfigured.
 
+Simulator correctness evidence (hand-computed cases, exact optimum, TSPLIB `pr107`, and one documented engine defect) is on [docs/validation.md](docs/validation.md); regenerate with `uv run python -m app.validation`.
+
 See [docs/architecture.md](docs/architecture.md), [docs/data-contract.md](docs/data-contract.md), [docs/schema.sql](docs/schema.sql), [docs/api.md](docs/api.md), and [docs/demo_walkthrough.md](docs/demo_walkthrough.md).
