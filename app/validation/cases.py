@@ -74,6 +74,7 @@ def _network(
     speed_kmph: float = 40.0,
     capacity_kg: float = 1000.0,
     hazmat_certified: bool = True,
+    max_shift_minutes: float = 540.0,
     sku_weight_kg: float = 2.0,
     handling: HandlingClass = HandlingClass.STANDARD,
     orders: list[Order],
@@ -150,7 +151,7 @@ def _network(
             InventoryPosition(timestamp_minute=0.0, location_id="HUB", sku_id="S", refurb_kit_units=0)
         ],
         vehicles=[vehicle],
-        drivers=[Driver(driver_id="D1", assigned_vehicle_id="V1", max_shift_minutes=540.0)],
+        drivers=[Driver(driver_id="D1", assigned_vehicle_id="V1", max_shift_minutes=max_shift_minutes)],
         pickers=[],
         robots=[],
         calendars=[ResourceCalendar(calendar_id="cal", shift_start_hour=0, shift_end_hour=24)],
@@ -363,6 +364,56 @@ def case_do_nothing() -> list[Check]:
     ]
 
 
+def case_hos_boundary() -> list[Check]:
+    """HOS must use the real route time; the guard plans with worst-case (×1.12) transit noise."""
+    c = "J. HOS plan"
+    # out 10 km @40 km/h = 15 min ×1.12 = 16.8; stop dwell 4+1.5×1 = 5.5; back 16.8; unload 6+2×1 = 8
+    plan = 16.8 + 5.5 + 16.8 + 8.0  # 47.1 min
+    out: list[Check] = []
+    for shift in (47.0, 48.0):
+        ds = _network(stops={"Z1": 10.0}, max_shift_minutes=shift, orders=[_order("O1", "Z1")])
+        _, m = _run(ds, _dispatch_all_first_epoch)
+        blocked = shift < plan
+        out.append(
+            Check(
+                c,
+                f"constraint_violations with a {shift:g}-min shift",
+                1.0 if blocked else 0.0,
+                m["constraint_violations"],
+                0,
+                f"planned route 16.8 + 5.5 + 16.8 + 8 = {plan:.1f} min → "
+                + ("does not fit, refused" if blocked else "fits, accepted"),
+            )
+        )
+    return out
+
+
+def case_no_double_booking() -> list[Check]:
+    """Vehicle is still unloading at the 60-min epoch (arrives 53.5, unloads until 61.5): must be refused."""
+    c = "K. no double-booking"
+    ds = _network(
+        stops={"Z1": 8.0},
+        speed_kmph=20.0,
+        orders=[_order("O1", "Z1"), _order("O2", "Z1")],
+    )
+
+    def script(ctx: DecisionContext, epoch: int) -> list[OrderAssignment]:
+        want = {0: "O1", 1: "O2"}.get(epoch)
+        return (
+            [OrderAssignment(order_id=want, vehicle_id="V1", action_type="dispatch")]
+            if want and any(o.order_id == want for o in ctx.visible_orders)
+            else []
+        )
+
+    sim, m = _run(ds, script)
+    return [
+        Check(c, "constraint_violations", 1.0, m["constraint_violations"], 0,
+              "route 1: out 24 + load 5.5 + back 24 = arrives 53.5; unload 8 → busy until 61.5; the t=60 dispatch of O2 is refused"),
+        Check(c, "completed_orders", 1.0, m["completed_orders"], 0, "only O1 is served; O2 is never re-dispatched by the script"),
+        Check(c, "penalty_cost", 35.0 + 55.0, m["penalty_cost"], 1e-9, "35 refused-dispatch attempt + 55 unserved O2"),
+    ]
+
+
 def run_hand_cases() -> list[Check]:
     out: list[Check] = []
     for fn in (
@@ -372,6 +423,8 @@ def run_hand_cases() -> list[Check]:
         case_capacity_violation,
         case_hazmat_mismatch,
         case_do_nothing,
+        case_hos_boundary,
+        case_no_double_booking,
     ):
         out.extend(fn())
     return out

@@ -13,7 +13,7 @@ MCP server and a Gradio UI. It runs on **synthetic data only**.
 |---|---|---|
 | Quickstart in README | Verified end to end, 2026-12-10 | every command run; all tests, ruff, mypy green |
 | Data hygiene | `data/synthetic/` untracked; seed reproduces identical content | `uv run logisticsbt verify-data` vs `data/expected_hashes.json` |
-| Simulator validation | 32/33 checks pass, 1 documented defect | `docs/validation.md` (regenerate: `uv run python -m app.validation`) |
+| Simulator validation | 38/39 checks pass, 1 documented limitation (HOS under mid-route disruptions) | `docs/validation.md` (regenerate: `uv run python -m app.validation`) |
 | Benchmark | 9 policies × 3 scenarios × 20 seeds, CIs, hashes | `docs/results/benchmark.md` (regenerate: `uv run logisticsbt benchmark`) |
 | API/MCP/Gradio drift | Tests fail if code and docs disagree | `docs/contracts/*.json`, `tests/test_contracts.py`, `tests/test_smoke_servers.py` |
 
@@ -35,29 +35,36 @@ and, if results move, `uv run logisticsbt benchmark` (commit the new `docs/resul
 
 ## Open items (highest value first)
 
-1. **Driver Hours-of-Service is under-enforced.** Measured busy ÷ shift-cap = 1.23 for `fifo_edf`/`baseline_normal`
-   (VEH-03 works ≈ 663 min/day against a 540 cap). `resource_utilization` is clipped to 1.0, hiding it. Likely cause
-   (from reading, not proven): `ConstraintGuard` estimates route time as 0.55×shortest + 0.45×Σ legs and
-   `worked_minutes_today` is only updated when a route ends. Fixing it will change every benchmark number — fix, then
-   regenerate validation (check I should start passing; `test_known_deviations_are_still_deviations` will tell you to
-   promote it) and the benchmark.
-2. **Cost metric rewards not serving.** `do_nothing` has the lowest total cost in all three scenarios because the 55 /
+1. **Driver Hours-of-Service: fixed 2026-12-10, one residual.** There were two causes. First, a vehicle looked free
+   while queueing for a dock or unloading, so it was dispatched again mid-route. It is now `en_route` until unloaded.
+   Second, the guard's `0.55×shortest + 0.45×Σ legs` estimate undercounted tours. The guard and every policy now use
+   the engine's own tour plan at worst-case transit noise (`ReverseLogisticsSimulator._estimate_route_minutes`),
+   checked once on each vehicle's final batch. Undisturbed: worst vehicle-day 538.8 min (cap 540; it was 1,205).
+   **Residual:** `storm_tight_sla` reaches 648.8 min/day, because disruptions that start mid-route can't be planned
+   for without look-ahead (validation I2). Options: replan or abort routes when a disruption starts, or add a margin.
+2. **OR-Tools uses a conservative HOS bound.** Its linear model can't call the tour planner, so it uses a
+   triangle-inequality bound (start→hub + Σ 2·hub→stop). That bound is loose, which is the main reason it fell from
+   60 % to 52 % on-time in `baseline_normal` after the HOS fix. Dropping the bound and relying only on the exact
+   post-check was tried and was worse (49.6 %). A tighter formulation, such as column generation over candidate
+   tours, is the next step.
+3. **Cost metric rewards not serving.** `do_nothing` has the lowest total cost in all three scenarios because the 55 /
    unserved-order penalty is cheaper than serving an order. Either raise the penalty, or report cost only alongside fill
    rate (the benchmark page already warns about this).
-3. **`ppo_agent` is far worse than rule-based policies** (150–230 constraint violations per run, cost +33–67 % vs baseline).
+4. **`ppo_agent` is far worse than rule-based policies** (170–260 constraint violations per run after the HOS fix; it is the only policy that still violates).
    15 000 steps is almost certainly undertrained; it has not been tuned. Don't present RL results as meaningful yet.
-4. **The `current_replay` baseline is an assumed rule** (sweeps at 10:00 and 16:00; ≈ 6 % on-time). Uplift vs it is
+5. **The `current_replay` baseline is an assumed rule** (sweeps at 10:00 and 16:00; ≈ 6 % on-time). Uplift vs it is
    therefore large and says little about any real operator. Needs a real-practice baseline or data.
-5. **`gemini-4-hydrogen` could not be verified.** It appeared in none of the Gemini model listings I could search (snippets
+6. **`gemini-4-hydrogen` could not be verified.** It appeared in none of the Gemini model listings I could search (snippets
    only, not the live page), so it was replaced by `GEMINI_MODEL` (default `gemini-2.5-flash`, an ID those listings do show).
    Neither ID was tested against the live API — no key was available. Verify against
    https://ai.google.dev/gemini-api/docs/models with a real key, and check the `client.interactions.create` call works.
-6. **`--provider osrm|graphhopper` without `--base-url` is a planar approximation.** It is now labelled
+7. **`--provider osrm|graphhopper` without `--base-url` is a planar approximation.** It is now labelled
    (`routing_source`), but no real OSRM/GraphHopper server has ever been exercised by the tests.
-7. **No VRP benchmark.** Validation covers the tour builder (TSPLIB `pr107`, 0.70 % over optimum) but not CVRP/VRPTW,
+8. **No VRP benchmark.** Validation covers the tour builder (TSPLIB `pr107`, 0.70 % over optimum) but not CVRP/VRPTW,
    because the engine is not a VRP solver. Disruption overlays have no hand-computed case.
-8. **CI is unproven.** The workflow was edited but not run on GitHub. The nightly `benchmark-reproduction` job
-   assumes PPO is bit-reproducible on `ubuntu-latest`; it was only confirmed in the dev sandbox.
+9. **Benchmark reproduction on GitHub is unproven.** `lint-type-test` passed on GitHub Actions (PR #2). The manual or
+   weekly `benchmark-reproduction` job has never run; it assumes PPO training is bit-reproducible on `ubuntu-latest`,
+   which has only been confirmed in the dev sandbox.
 
 ## Environment notes
 

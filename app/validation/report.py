@@ -35,7 +35,7 @@ def render(checks: list[Check]) -> str:
         "",
         "## Method",
         "",
-        "1. **Hand-computed cases (A–F).** Tiny networks whose answers were derived on paper *before* running "
+        "1. **Hand-computed cases (A–F, J, K).** Tiny networks whose answers were derived on paper *before* running "
         "the engine. The engine's two random draws (transit-time noise, forward demand) are pinned to "
         "1.0 and 0 so the arithmetic is exact. First decision epoch is at t = 1e-4 min, which is why "
         "completion times carry a 0.0001 offset.",
@@ -45,8 +45,9 @@ def render(checks: list[Check]) -> str:
         f"{PR107_OPTIMUM}). A simulator tour that starts and ends at the hub is a closed TSP tour. "
         "The tour length was recomputed with separate code and matches; OR-tools guided local search "
         "(20 s) reaches 44391 on the same distance table, consistent with the optimum being lower still.",
-        "4. **Known deviations (I).** Checks that fail today because of a documented engine defect. "
-        "They are shown, not loosened.",
+        "4. **Driver Hours-of-Service (I1, I2, plus hand cases J, K).** Measured from route events over "
+        "6 policies × 3 seeds, independently of the engine's own counters. I1 must pass; I2 is a "
+        "*known deviation* (a documented limitation) and is shown, not loosened.",
         "",
         "## What this does not validate",
         "",

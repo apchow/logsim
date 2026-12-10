@@ -85,17 +85,24 @@ class ORToolsDispatchPolicy(BasePolicy):
                 sum(orders[i].quantity * x[(i, j)] for i in range(n_orders)) <= v.capacity_units
             )
 
-            # Conservative upper bound matching ConstraintGuard's exact HOS rule:
-            # first order pays 1.0x base, subsequent orders pay 0.45x base.
-            est_mins = []
-            for o in orders:
-                d1 = ctx.lane_base_minutes.get((v.current_location_id, o.origin_id), 20.0)
-                d2 = ctx.lane_base_minutes.get((o.origin_id, o.destination_hub_id), 20.0)
-                est_mins.append(d1 + d2 + 15.0)
-            max_first_overhead = int(math.ceil(0.55 * max(est_mins))) if est_mins else 0
+            # Upper bound on the engine's pickup tour for any subset of these orders. The triangle
+            # inequality bounds a tour through the hub by start->hub + sum_i 2*d(hub, stop_i). We use
+            # 1.12, the largest transit-noise draw the engine can make, and add dwell and unloading.
+            hub_ids = [o.destination_hub_id for o in orders]
+            start_leg = (
+                1.12 * ctx.lane_base_minutes.get((v.current_location_id, hub_ids[0]), 20.0)
+                if orders
+                else 0.0
+            )
+            per_order = [
+                2.0 * 1.12 * ctx.lane_base_minutes.get((hub_ids[i], o.origin_id), 20.0)
+                + 5.5 * o.quantity
+                + 2.0
+                for i, o in enumerate(orders)
+            ]
             model.add(
-                max_first_overhead * u[j]
-                + sum(int(math.ceil(0.45 * est_mins[i])) * x[(i, j)] for i in range(n_orders))
+                int(math.ceil(start_leg + 6.0)) * u[j]
+                + sum(int(math.ceil(per_order[i])) * x[(i, j)] for i in range(n_orders))
                 <= int(max(0.0, v.remaining_shift_minutes))
             )
 
@@ -138,6 +145,18 @@ class ORToolsDispatchPolicy(BasePolicy):
                     if solver.value(x[(i, j)]) == 1:
                         action[i] = j + 1
                         break
+
+            # The linear HOS bound uses undisturbed lane times. Re-check each vehicle's batch with the
+            # engine's own route estimate (which includes active disruptions) and defer the
+            # lowest-priority orders until it fits, so the guard never has to refuse the plan.
+            if ctx.route_estimator is not None:
+                for j, v in enumerate(vehs):
+                    slots = [i for i in range(n_orders) if action[i] == j + 1]
+                    slots.sort(key=lambda i: (-orders[i].priority, orders[i].promise_window_end_minute))
+                    while slots and ctx.route_estimator(
+                        v.vehicle_id, [orders[i].order_id for i in slots]
+                    ) > v.remaining_shift_minutes:
+                        action[slots.pop()] = 0
 
         self.last_solve_ms = (time.perf_counter() - t0) * 1000.0
         return action
