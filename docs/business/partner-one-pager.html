@@ -83,7 +83,7 @@ footer{font-size:13px;color:var(--mute);border-top:1px solid var(--rule)}
     <span class="note">Synthetic example data: 40 returns, 6 trucks, 2 hubs, 5 seeds</span>
   </div>
   <div class="multi" id="multi"></div>
-  <p class="read">Bars show the share of returns picked up and delivered to a hub on time, with whiskers for the 95&nbsp;% interval across seeds. <b>Grey is the current rule</b> (fixed sweeps at 10:00 and 16:00). None of these rules broke a hard constraint (capacity, hazmat, driver hours). Holding every order is the cheapest option and serves no one; the report shows cost and service side by side so that trap is visible. A pilot replaces this example with your own data and your real dispatch history.</p>
+  <p class="read">Bars show the share of returns picked up and delivered to a hub on time, with whiskers for the 95&nbsp;% interval across seeds. <b>Grey is the current rule</b>: here an assumed one (fixed sweeps at 10:00 and 16:00). With your dispatch log it becomes a replay of what you actually did. None of these rules broke a hard constraint (capacity, hazmat, driver hours). Holding every order is the cheapest option and serves no one; the report shows cost and service side by side so that trap is visible. A pilot replaces this example with your own data and your real dispatch history.</p>
 </div></section>
 
 <section class="band" style="padding-top:0"><div class="wrap cols">
@@ -91,7 +91,7 @@ footer{font-size:13px;color:var(--mute);border-top:1px solid var(--rule)}
     <h2>A four-week pilot</h2>
     <ol class="steps">
       <li><span class="wk">Week 1</span><div><b>Data intake</b><span>You export locations, trucks, SKUs and 2–8 weeks of returns using our CSV templates. We validate them and list every assumption.</span></div></li>
-      <li><span class="wk">Weeks 1–2</span><div><b>Calibration</b><span>Simulated vs actual on-time rate, cost per return and miles under your real past decisions, with the gap explained.</span></div></li>
+      <li><span class="wk">Weeks 1–2</span><div><b>Calibration</b><span>We replay your real past dispatch decisions in the simulator and compare on-time rate, cost per return and miles with what actually happened, with the gap explained.</span></div></li>
       <li><span class="wk">Weeks 2–3</span><div><b>Policy comparison</b><span>All built-in rules plus up to two of your own, across normal, surge and disruption days, with at least 20 seeds each.</span></div></li>
       <li><span class="wk">Weeks 3–4</span><div><b>Read-out</b><span>A recommendation with expected impact ranges, what to watch in rollout, and a reproducible bundle with hashes.</span></div></li>
     </ol>
@@ -110,7 +110,7 @@ footer{font-size:13px;color:var(--mute);border-top:1px solid var(--rule)}
       <ul class="plain">
         <li>One data owner, about 4 hours in total</li>
         <li>A data export; IDs can be hashed and coordinates shifted</li>
-        <li>A description of your current rule, ideally with a dispatch log</li>
+        <li>Ideally a dispatch log (order, truck, time): the baseline then replays your own decisions, not an assumed rule</li>
       </ul>
     </div>
     <p class="note" style="margin-top:12px">Not included: live TMS or WMS integration, or guaranteed savings. The pilot gives evidence with uncertainty ranges. Fixed fee, agreed up front.</p>
