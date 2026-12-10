@@ -20,3 +20,6 @@ data/processed/
 !.env.example
 *.key
 .secrets/
+
+# Regenerable from seed; verified by `logisticsbt verify-data` against data/expected_hashes.json
+data/synthetic/

@@ -1,0 +1,1 @@
+lane_id,origin_id,destination_id,distance_km,base_transit_minutes,cost_per_km,fixed_dispatch_cost,emission_kg_co2_per_km,is_cross_border,active

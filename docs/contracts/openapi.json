@@ -1,0 +1,1104 @@
+{
+  "components": {
+    "schemas": {
+      "AnalyzeRequest": {
+        "properties": {
+          "baseline_policy_id": {
+            "default": "current_replay",
+            "title": "Baseline Policy Id",
+            "type": "string"
+          },
+          "experiment_name": {
+            "title": "Experiment Name",
+            "type": "string"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "question": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Question"
+          }
+        },
+        "required": [
+          "experiment_name"
+        ],
+        "title": "AnalyzeRequest",
+        "type": "object"
+      },
+      "BacktestRequest": {
+        "properties": {
+          "baseline_policy_id": {
+            "default": "current_replay",
+            "title": "Baseline Policy Id",
+            "type": "string"
+          },
+          "dataset_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dataset Path"
+          },
+          "experiment_name": {
+            "default": "api_backtest",
+            "title": "Experiment Name",
+            "type": "string"
+          },
+          "policy_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Policy Ids",
+            "type": "array"
+          },
+          "routing_provider": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Routing Provider"
+          },
+          "scenario_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Scenario Ids",
+            "type": "array"
+          },
+          "seeds": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Seeds",
+            "type": "array"
+          }
+        },
+        "title": "BacktestRequest",
+        "type": "object"
+      },
+      "BacktestResponse": {
+        "properties": {
+          "comparison": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Comparison",
+            "type": "array"
+          },
+          "csv_path": {
+            "title": "Csv Path",
+            "type": "string"
+          },
+          "experiment_name": {
+            "title": "Experiment Name",
+            "type": "string"
+          },
+          "html_path": {
+            "title": "Html Path",
+            "type": "string"
+          },
+          "parquet_path": {
+            "title": "Parquet Path",
+            "type": "string"
+          },
+          "pdf_path": {
+            "title": "Pdf Path",
+            "type": "string"
+          },
+          "run_count": {
+            "title": "Run Count",
+            "type": "integer"
+          },
+          "summary": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Summary",
+            "type": "array"
+          }
+        },
+        "required": [
+          "experiment_name",
+          "run_count",
+          "csv_path",
+          "parquet_path",
+          "html_path",
+          "pdf_path",
+          "summary",
+          "comparison"
+        ],
+        "title": "BacktestResponse",
+        "type": "object"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "title": "Detail",
+            "type": "array"
+          }
+        },
+        "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "OptimizeRoutesRequest": {
+        "properties": {
+          "orders": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Orders",
+            "type": "array"
+          },
+          "solver_time_limit_sec": {
+            "default": 1.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Solver Time Limit Sec",
+            "type": "number"
+          },
+          "timestamp_minute": {
+            "default": 600.0,
+            "title": "Timestamp Minute",
+            "type": "number"
+          },
+          "vehicles": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Vehicles",
+            "type": "array"
+          }
+        },
+        "required": [
+          "orders",
+          "vehicles"
+        ],
+        "title": "OptimizeRoutesRequest",
+        "type": "object"
+      },
+      "RouteMatrixRequest": {
+        "properties": {
+          "departure_minute": {
+            "default": 0.0,
+            "title": "Departure Minute",
+            "type": "number"
+          },
+          "destinations": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Destinations",
+            "type": "array"
+          },
+          "origins": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Origins",
+            "type": "array"
+          },
+          "profile": {
+            "default": "driving",
+            "title": "Profile",
+            "type": "string"
+          },
+          "provider": {
+            "default": "osrm",
+            "title": "Provider",
+            "type": "string"
+          }
+        },
+        "required": [
+          "origins",
+          "destinations"
+        ],
+        "title": "RouteMatrixRequest",
+        "type": "object"
+      },
+      "ScenarioCreateRequest": {
+        "properties": {
+          "description": {
+            "default": "",
+            "title": "Description",
+            "type": "string"
+          },
+          "horizon_minutes": {
+            "default": 4320.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Horizon Minutes",
+            "type": "number"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "overlays": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Overlays",
+            "type": "array"
+          },
+          "scenario_id": {
+            "title": "Scenario Id",
+            "type": "string"
+          },
+          "version": {
+            "default": "1.0.0",
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "scenario_id",
+          "name"
+        ],
+        "title": "ScenarioCreateRequest",
+        "type": "object"
+      },
+      "SimulateRequest": {
+        "properties": {
+          "dataset_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dataset Path"
+          },
+          "experiment_name": {
+            "default": "api_simulate",
+            "title": "Experiment Name",
+            "type": "string"
+          },
+          "policy_id": {
+            "default": "ortools_optimizer",
+            "title": "Policy Id",
+            "type": "string"
+          },
+          "routing_provider": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Routing Provider"
+          },
+          "scenario_id": {
+            "default": "baseline_normal",
+            "title": "Scenario Id",
+            "type": "string"
+          },
+          "seed": {
+            "default": 101,
+            "title": "Seed",
+            "type": "integer"
+          }
+        },
+        "title": "SimulateRequest",
+        "type": "object"
+      },
+      "SyntheticDatasetRequest": {
+        "properties": {
+          "dataset_id": {
+            "default": "synthetic_reverse_v1",
+            "title": "Dataset Id",
+            "type": "string"
+          },
+          "horizon_minutes": {
+            "default": 4320.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Horizon Minutes",
+            "type": "number"
+          },
+          "orders_per_day": {
+            "default": 110,
+            "minimum": 10.0,
+            "title": "Orders Per Day",
+            "type": "integer"
+          },
+          "output_dir": {
+            "default": "data/synthetic/default",
+            "title": "Output Dir",
+            "type": "string"
+          },
+          "routing_provider": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Routing Provider"
+          },
+          "seed": {
+            "default": 42,
+            "title": "Seed",
+            "type": "integer"
+          }
+        },
+        "title": "SyntheticDatasetRequest",
+        "type": "object"
+      },
+      "ValidateDatasetRequest": {
+        "properties": {
+          "dataset_path": {
+            "default": "data/synthetic/default",
+            "title": "Dataset Path",
+            "type": "string"
+          }
+        },
+        "title": "ValidateDatasetRequest",
+        "type": "object"
+      },
+      "ValidationError": {
+        "properties": {
+          "ctx": {
+            "title": "Context",
+            "type": "object"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Location",
+            "type": "array"
+          },
+          "msg": {
+            "title": "Message",
+            "type": "string"
+          },
+          "type": {
+            "title": "Error Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError",
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "description": "Discrete-event backtesting API for reverse-logistics AI, OR-Tools, and rule policies.",
+    "title": "Logistics Backtester API",
+    "version": "0.2.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/analyze": {
+      "post": {
+        "description": "Generate an on-demand Gemini AI executive comparison summary for an experiment.",
+        "operationId": "analyze_experiment_analyze_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnalyzeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Analyze Experiment Analyze Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Analyze Experiment"
+      }
+    },
+    "/backtest": {
+      "post": {
+        "description": "Run multi-seed paired backtest across scenarios and policies.",
+        "operationId": "run_backtest_backtest_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BacktestRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BacktestResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Run Backtest"
+      }
+    },
+    "/datasets/synthetic": {
+      "post": {
+        "description": "Generate, validate, and save a synthetic reverse-logistics snapshot.",
+        "operationId": "create_synthetic_dataset_datasets_synthetic_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SyntheticDatasetRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Create Synthetic Dataset Datasets Synthetic Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Synthetic Dataset"
+      }
+    },
+    "/datasets/validate": {
+      "post": {
+        "description": "Validate a dataset snapshot, SHA-256 manifest, dep directory bundle, or CSV/Parquet file.",
+        "operationId": "validate_dataset_endpoint_datasets_validate_post",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "dataset_path",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dataset Path"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ValidateDatasetRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Req"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Validate Dataset Endpoint Datasets Validate Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Validate Dataset Endpoint"
+      }
+    },
+    "/experiments/{experiment_name}/compare": {
+      "get": {
+        "description": "Return paired statistical comparison & effect sizes for an experiment.",
+        "operationId": "compare_experiment_policies_experiments__experiment_name__compare_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "experiment_name",
+            "required": true,
+            "schema": {
+              "title": "Experiment Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "baseline_policy_id",
+            "required": false,
+            "schema": {
+              "default": "current_replay",
+              "title": "Baseline Policy Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "practical_threshold_pct",
+            "required": false,
+            "schema": {
+              "default": 3.0,
+              "title": "Practical Threshold Pct",
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Compare Experiment Policies Experiments  Experiment Name  Compare Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Compare Experiment Policies"
+      }
+    },
+    "/health": {
+      "get": {
+        "description": "Liveness health check.",
+        "operationId": "health_health_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response Health Health Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Health"
+      }
+    },
+    "/optimize/routes": {
+      "post": {
+        "description": "Run constrained Google OR-Tools CP-SAT dispatch assignment over candidate orders and vehicles.",
+        "operationId": "optimize_routes_endpoint_optimize_routes_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OptimizeRoutesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Optimize Routes Endpoint Optimize Routes Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Optimize Routes Endpoint"
+      }
+    },
+    "/policies": {
+      "get": {
+        "description": "List all registered decision policies.",
+        "operationId": "list_policies_policies_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "title": "Response List Policies Policies Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Policies"
+      }
+    },
+    "/routing/matrix": {
+      "post": {
+        "description": "Compute or replay a deterministic cached OSRM / GraphHopper / planar route matrix.",
+        "operationId": "compute_route_matrix_routing_matrix_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RouteMatrixRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Compute Route Matrix Routing Matrix Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Compute Route Matrix"
+      }
+    },
+    "/runs": {
+      "get": {
+        "description": "List recorded runs from the DuckDB experiment registry.",
+        "operationId": "get_runs_runs_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "experiment_name",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Experiment Name"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  "title": "Response Get Runs Runs Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Runs"
+      }
+    },
+    "/runs/{run_id}/events": {
+      "get": {
+        "description": "Fetch immutable time-ordered event stream for a specific run.",
+        "operationId": "get_run_events_runs__run_id__events_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 300,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  "title": "Response Get Run Events Runs  Run Id  Events Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Run Events"
+      }
+    },
+    "/runs/{run_id}/explain": {
+      "get": {
+        "description": "Return cost/bottleneck attribution and causal observation_hash traces for a recorded run.",
+        "operationId": "explain_run_decision_runs__run_id__explain_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "decision_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Decision Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Explain Run Decision Runs  Run Id  Explain Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Explain Run Decision"
+      }
+    },
+    "/scenarios": {
+      "get": {
+        "description": "List versioned scenarios configured in scenarios.yaml and configs/scenarios/.",
+        "operationId": "list_scenarios_scenarios_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  "title": "Response List Scenarios Scenarios Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Scenarios"
+      },
+      "post": {
+        "description": "Validate and persist a versioned scenario overlay config under configs/scenarios/.",
+        "operationId": "create_scenario_scenarios_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScenarioCreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Create Scenario Scenarios Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Scenario"
+      }
+    },
+    "/simulate": {
+      "post": {
+        "description": "Run a single simulation episode and record to registry.",
+        "operationId": "simulate_once_simulate_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SimulateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Simulate Once Simulate Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Simulate Once"
+      }
+    }
+  }
+}

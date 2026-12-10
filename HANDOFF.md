@@ -1,0 +1,85 @@
+# HANDOFF
+
+_Update this file at the end of every working session. Newest state first; keep it short._
+
+**Last updated:** 2026-12-10 · branch `claude/modest-euler-5am9lm` · see `git log` for the exact commit.
+
+## State
+
+logsim is a SimPy reverse-logistics simulator with nine dispatch policies, a CLI, a FastAPI service, a stdio
+MCP server and a Gradio UI. It ships with synthetic data, and `logisticsbt evaluate` runs it on a company's own network.
+Version 0.2.0. Dual-licensed: AGPL-3.0-or-later or commercial.
+
+| Area | Status | Evidence |
+|---|---|---|
+| Quickstart in README | Verified end to end, 2026-12-10 | every command run; all tests, ruff, mypy green |
+| Data hygiene | `data/synthetic/` untracked; seed reproduces identical content | `uv run logisticsbt verify-data` vs `data/expected_hashes.json` |
+| Simulator validation | 38/39 checks pass, 1 documented limitation (HOS under mid-route disruptions) | `docs/validation.md` (regenerate: `uv run python -m app.validation`) |
+| Benchmark | 9 policies × 3 scenarios × 20 seeds, CIs, hashes | `docs/results/benchmark.md` (regenerate: `uv run logisticsbt benchmark`) |
+| API/MCP/Gradio drift | Tests fail if code and docs disagree | `docs/contracts/*.json`, `tests/test_contracts.py`, `tests/test_smoke_servers.py` |
+| Licensing | AGPL-3.0 `LICENSE` (verbatim from gnu.org, sha256 `0d96a4ff…`) + `COMMERCIAL-LICENSE.md` + `CLA.md`; CI `cla` job enforces the CLA on outside PRs | `.github/workflows/cla.yml` |
+| Bring your own data | `logisticsbt evaluate --bundle DIR` writes a reproducible pilot report | `docs/bring-your-own-data.md`, `examples/byod_template/`, `tests/test_bundle_evaluate.py` |
+| Business kit | Pilot scope, pricing **hypotheses**, outreach templates (nothing sent) | `docs/business/` |
+| Game | "Dispatch Desk" in the private repo `apchow/logsim-dispatch` (draft PR #1); pins logsim `e946825` | that repo's README |
+
+## How to run
+
+```bash
+uv sync --extra dev                      # needs download.pytorch.org + download-r2.pytorch.org reachable (CPU torch)
+uv run pytest                            # ~1 min; includes live API / MCP / Gradio smoke tests
+uv run ruff check app tests && uv run mypy app
+uv run logisticsbt verify-data           # data reproducibility
+uv run python -m app.validation --check  # validation page is current
+uv run python -m app.contracts --check   # REST/MCP/Gradio contracts match docs
+uv run logisticsbt benchmark --verify    # ~3 min; regenerates and compares hashes
+```
+
+When you intentionally change an endpoint, MCP tool or Gradio handler: edit `docs/api.md`, then
+`uv run python -m app.contracts`. When you intentionally change engine behaviour: `uv run python -m app.validation`
+and, if results move, `uv run logisticsbt benchmark` (commit the new `docs/results/*`).
+
+## Open items (highest value first)
+
+1. **Driver Hours-of-Service: fixed 2026-12-10, one residual.** There were two causes. First, a vehicle looked free
+   while queueing for a dock or unloading, so it was dispatched again mid-route. It is now `en_route` until unloaded.
+   Second, the guard's `0.55×shortest + 0.45×Σ legs` estimate undercounted tours. The guard and every policy now use
+   the engine's own tour plan at worst-case transit noise (`ReverseLogisticsSimulator._estimate_route_minutes`),
+   checked once on each vehicle's final batch. Undisturbed: worst vehicle-day 538.8 min (cap 540; it was 1,205).
+   **Residual:** `storm_tight_sla` reaches 648.8 min/day, because disruptions that start mid-route can't be planned
+   for without look-ahead (validation I2). Options: replan or abort routes when a disruption starts, or add a margin.
+2. **OR-Tools uses a conservative HOS bound.** Its linear model can't call the tour planner, so it uses a
+   triangle-inequality bound (start→hub + Σ 2·hub→stop). That bound is loose, which is the main reason it fell from
+   60 % to 52 % on-time in `baseline_normal` after the HOS fix. Dropping the bound and relying only on the exact
+   post-check was tried and was worse (49.6 %). A tighter formulation, such as column generation over candidate
+   tours, is the next step.
+3. **Cost metric rewards not serving.** `do_nothing` has the lowest total cost in all three scenarios because the 55 /
+   unserved-order penalty is cheaper than serving an order. Either raise the penalty, or report cost only alongside fill
+   rate (the benchmark page already warns about this).
+4. **`ppo_agent` is far worse than rule-based policies** (170–260 constraint violations per run after the HOS fix; it is the only policy that still violates).
+   15 000 steps is almost certainly undertrained; it has not been tuned. Don't present RL results as meaningful yet.
+5. **The `current_replay` baseline is an assumed rule** (sweeps at 10:00 and 16:00; ≈ 6 % on-time). Uplift vs it is
+   therefore large and says little about any real operator. Needs a real-practice baseline or data.
+6. **`gemini-4-hydrogen` could not be verified.** It appeared in none of the Gemini model listings I could search (snippets
+   only, not the live page), so it was replaced by `GEMINI_MODEL` (default `gemini-2.5-flash`, an ID those listings do show).
+   Neither ID was tested against the live API — no key was available. Verify against
+   https://ai.google.dev/gemini-api/docs/models with a real key, and check the `client.interactions.create` call works.
+7. **`--provider osrm|graphhopper` without `--base-url` is a planar approximation.** It is now labelled
+   (`routing_source`), but no real OSRM/GraphHopper server has ever been exercised by the tests.
+8. **No VRP benchmark.** Validation covers the tour builder (TSPLIB `pr107`, 0.70 % over optimum) but not CVRP/VRPTW,
+   because the engine is not a VRP solver. Disruption overlays have no hand-computed case.
+9. **Benchmark reproduction on GitHub: reproduced (deterministic policies).** Run 48645632236 on `ubuntu-latest`
+   matched the config hash, all 20 dataset hashes and the results of all 8 deterministic policies exactly. PPO
+   weights differ across CPUs, so `ppo_agent` rows differ (reported as a note, not a failure). Making PPO
+   bit-reproducible across machines would need committed weights or deterministic torch kernels.
+10. **Pricing is untested.** `docs/business/PRICING.md` figures are effort-based hypotheses, not market data.
+    Record quotes and responses from the first discovery calls and revise them.
+11. **`examples/demo/` is outbound-shaped** (depot → customer, 2-hour windows), so every policy scores 0 % on time on
+    it. Use `examples/byod_template/` for returns. Either convert the demo to a returns network or delete it.
+
+## Environment notes
+
+- Dev sandbox blocks `download.pytorch.org` / `download-r2.pytorch.org` by default; they were allow-listed for this session via an
+  environment named `logsim`. Gradio telemetry hosts (`huggingface.co`, `api.gradio.app`) stay blocked and are harmless.
+- `www.gnu.org` was allow-listed (for the license text); its connection sometimes resets, so retry.
+- `UV_NATIVE_TLS` deprecation warning on every `uv run` is environmental, not from the repo.
+- `ingest` no longer dirties git: `data/synthetic/` is ignored.

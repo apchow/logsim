@@ -131,6 +131,7 @@ def run_single_episode(
         artifact_paths={
             "events_parquet": str(events_path),
             "routing_provider": env.simulator.routing_provider,
+            "routing_source": env.simulator.routing_source,
             "route_matrix_sha256": env.simulator.route_matrix_sha256,
         },
     )

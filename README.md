@@ -1,12 +1,18 @@
-# Logistics Backtester
+# logsim: Logistics Backtester
 
-Production-ready MVP platform for backtesting AI, optimization, and rule-based operational policies on discrete-event **reverse logistics** simulations (return pickup dispatching & hub triage).
+[![CI](https://github.com/apchow/logsim/actions/workflows/ci.yml/badge.svg)](https://github.com/apchow/logsim/actions/workflows/ci.yml)
+[![License: AGPL-3.0 or commercial](https://img.shields.io/badge/license-AGPL--3.0%20%7C%20commercial-blue)](COMMERCIAL-LICENSE.md)
+[![Validation](https://img.shields.io/badge/validation-expected%20vs%20actual-informational)](docs/validation.md)
+
+Research-grade simulator for backtesting AI, optimization and rule-based policies on discrete-event **reverse logistics** (return-pickup dispatching and hub triage). Every published number reproduces from one command and a hash.
+
+**Test dispatch rules on your own network:** `uv run logisticsbt evaluate --bundle your_data/` ([format](docs/bring-your-own-data.md), [example report](examples/byod_template/example_report/pilot_report.md)). For a hands-on pilot or a commercial license, see [docs/business/PILOT.md](docs/business/PILOT.md) and [COMMERCIAL-LICENSE.md](COMMERCIAL-LICENSE.md).
 
 ## Capabilities
 
 - **Discrete-Event Engine (`SimPy`)**: Models reverse pickup vehicles, multi-stop pickup tours refined via nearest-neighbor + **2-opt local optimization**, driver Hours-of-Service (HOS), hub dock bays, inspection/grading pickers, sortation robots, quarantine/restock/refurbishment inventory, stockouts, load-weighted emissions, and 20 immutable time-ordered event types.
 - **Zero Data Leakage**: Policies observe only `DecisionContext` / Gymnasium observations constructed strictly from events at `t <= sim_time`, excluding ground-truth dispositions and future cancellations/disruptions.
-- **Hard Operational Constraints**: `ConstraintGuard` blocks capacity (kg, m3, units), hazmat safety segregation, breakdown, shift calendar, HOS, and hub storage violations while reporting violation counts.
+- **Hard Operational Constraints**: `ConstraintGuard` blocks capacity (kg, m3, units), hazmat safety segregation, breakdown, shift calendar, HOS (checked against a conservative plan of the actual tour, and a vehicle stays unavailable until it has unloaded), and hub storage violations while reporting violation counts.
 - **Common Gymnasium Interface**: Every policy (`current_replay`, `do_nothing`, `fifo_edf`, `nearest_resource`, `fixed_batch`, `greedy_cost`, `ortools_optimizer`, `ml_risk_scorer`, `ppo_agent`) executes identically via `reset()`, `step(action)`, `observation_space`, and `action_space`.
 - **Reproducible Experiment Registry**: Stores `config_hash`, Git commit, `data_snapshot_id`, routing provenance (`routing_provider`, `route_matrix_sha256`), seed, policy version, scenario ID, KPI metrics, runtime, DuckDB tables, Parquet event logs, and MLflow tracking runs.
 - **Paired Multi-Seed Evaluation**: Reports mean, median, P5, P95, std, paired t-test, Wilcoxon, permutation p-values, Holm-Bonferroni correction, Student's t & paired bootstrap 95% confidence intervals, Cohen's d effect sizes, constraint violations, and per-scenario uplift with CSV/Parquet/HTML/PDF exports.
@@ -19,11 +25,19 @@ Production-ready MVP platform for backtesting AI, optimization, and rule-based o
 uv sync --extra dev
 uv run logisticsbt ingest --synthetic --seed 42
 uv run logisticsbt validate --dataset data/synthetic/default
-uv run logisticsbt route-matrix --provider osrm
+uv run logisticsbt verify-data                # regenerate from seed, compare to data/expected_hashes.json
+uv run logisticsbt route-matrix --provider planar
 uv run logisticsbt train --timesteps 15000
-uv run logisticsbt backtest --routing-provider osrm
+uv run logisticsbt backtest
 uv run logisticsbt report
 ```
+
+Notes (verified by running every command above on a fresh checkout):
+
+- `uv sync` pulls the CPU `torch` wheel from `download.pytorch.org` / `download-r2.pytorch.org`; a network allow-list must permit those hosts. `train` takes ~75 s and `backtest` ~35 s on 4 cores.
+- `--provider osrm` / `graphhopper` **without `--base-url` do not query a routing server**: they return the deterministic planar approximation (the CLI prints `Source=osrm_fallback`). Pass `--base-url http://your-osrm:5000` for real road data. Run records keep both `routing_provider` (requested) and `routing_source` (what actually produced the numbers).
+- `backtest` defaults to 7 policies. The 9 registered policies are `do_nothing`, `current_replay`, `fifo_edf`, `nearest_resource`, `fixed_batch`, `greedy_cost`, `ortools_optimizer`, `ml_risk_scorer`, `ppo_agent`; pass `--policies` to run others.
+- `data/synthetic/` is **not tracked**: it is regenerated from the seed, and `verify-data` fails if the regenerated content hash differs from the committed `data/expected_hashes.json` (the `generated_at` timestamp is excluded from the hash). The repo is <1 MB, so Git LFS was not needed.
 
 Launch UI, API, and MCP Server:
 
@@ -42,6 +56,13 @@ Copy `.env.example` to `.env` (never commit `.env`; it is gitignored) and config
 GEMINI_API_KEY=your-api-key-here
 ```
 
-When set, clicking **Analyze Results with Gemini API** in the Gradio dashboard or calling `POST /analyze` invokes `gemini-4-hydrogen` via `google-genai` under an 8s timeout, automatically falling back to deterministic quantitative KPI narration when offline or unconfigured.
+When set, clicking **Analyze Results with Gemini API** in the Gradio dashboard or calling `POST /analyze` calls the Gemini model named by `GEMINI_MODEL` (default `gemini-2.5-flash`; model IDs are retired over time, so check the [current list](https://ai.google.dev/gemini-api/docs/models)) via `google-genai` under an 8s timeout, automatically falling back to deterministic quantitative KPI narration when offline or unconfigured.
+
+Simulator correctness evidence (hand-computed cases, exact optimum, TSPLIB `pr107`, driver Hours-of-Service, and one documented limitation) is on [docs/validation.md](docs/validation.md); regenerate with `uv run python -m app.validation`.
 
 See [docs/architecture.md](docs/architecture.md), [docs/data-contract.md](docs/data-contract.md), [docs/schema.sql](docs/schema.sql), [docs/api.md](docs/api.md), and [docs/demo_walkthrough.md](docs/demo_walkthrough.md).
+
+## License
+
+logsim is dual-licensed under the [GNU AGPL-3.0-or-later](LICENSE) **or** a [commercial license](COMMERCIAL-LICENSE.md) for closed-source or hosted use without AGPL obligations. Contributions require the [CLA](CLA.md) ([CONTRIBUTING.md](CONTRIBUTING.md)). To cite, see [CITATION.cff](CITATION.cff).
+

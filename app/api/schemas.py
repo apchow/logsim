@@ -74,7 +74,7 @@ class AnalyzeRequest(BaseModel):
     experiment_name: str
     baseline_policy_id: str = "current_replay"
     question: str | None = None
-    model: str = "gemini-4-hydrogen"
+    model: str | None = None  # defaults to $GEMINI_MODEL, then the built-in default
 
 
 class RouteMatrixRequest(BaseModel):

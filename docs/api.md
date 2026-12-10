@@ -25,7 +25,7 @@ Interactive OpenAPI docs are available at `http://127.0.0.1:8000/docs`.
 | `GET` | `/runs/{run_id}/explain` | Retrieve cost/bottleneck attribution and causal `observation_hash` decision trace for a recorded run |
 | `GET` | `/experiments/{experiment_name}/compare` | Return paired statistical comparison, Holm-Bonferroni adjusted p-values, 95% CIs, and Cohen's d |
 | `POST` | `/optimize/routes` | Solve constrained dispatch assignment using Google OR-Tools CP-SAT over candidate orders & vehicles |
-| `POST` | `/analyze` | Generate on-demand Gemini API (`gemini-4-hydrogen`) executive comparison summary with 8s timeout & deterministic fallback |
+| `POST` | `/analyze` | Generate on-demand Gemini API (model from `GEMINI_MODEL`, default `gemini-2.5-flash`) executive comparison summary with 8s timeout & deterministic fallback |
 | `POST` | `/routing/matrix` | Compute or replay a deterministic cached OSRM / GraphHopper / Planar route matrix |
 
 ## Internal MCP Server (`logisticsbt mcp` / `logisticsbt-mcp`)

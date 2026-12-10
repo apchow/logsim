@@ -12,7 +12,11 @@ from rich.table import Table
 
 from app.config import RLSettings, load_app_settings
 from app.data.ingestion import ingest_orders_file, read_tabular_rows_strict, verify_snapshot
-from app.data.normalization import load_dataset_snapshot, save_dataset_snapshot
+from app.data.normalization import (
+    dataset_content_sha256,
+    load_dataset_snapshot,
+    save_dataset_snapshot,
+)
 from app.data.synthetic import generate_synthetic_dataset
 from app.data.validation import validate_dataset, validate_raw_order_rows
 from app.domain.entities import NetworkDataset
@@ -122,6 +126,58 @@ def validate(
     report = validate_dataset(ds)
     console.print_json(report.model_dump_json())
     if not report.valid:
+        raise typer.Exit(code=1)
+
+
+EXPECTED_HASHES_PATH = Path("data/expected_hashes.json")
+
+
+def _data_key(seed: int, orders_per_day: int, horizon_minutes: float) -> str:
+    return f"synthetic_reverse_v1|seed={seed}|orders_per_day={orders_per_day}|horizon={horizon_minutes:g}"
+
+
+@app.command(name="verify-data")
+def verify_data(
+    seed: Annotated[int, typer.Option("--seed", min=0)] = 42,
+    orders_per_day: Annotated[int, typer.Option("--orders-per-day", min=10)] = 110,
+    horizon_minutes: Annotated[float, typer.Option("--horizon-minutes")] = 4320.0,
+    dataset: Annotated[
+        Path | None, typer.Option("--dataset", "-d", help="Also check this on-disk snapshot matches")
+    ] = None,
+    expected: Annotated[Path, typer.Option("--expected", help="Committed hash file")] = EXPECTED_HASHES_PATH,
+    update: Annotated[bool, typer.Option("--update", help="Record the regenerated hash (maintainers only)")] = False,
+) -> None:
+    """Regenerate the synthetic dataset from its seed and confirm it matches the committed SHA-256."""
+    ds = generate_synthetic_dataset(seed=seed, orders_per_day=orders_per_day, horizon_minutes=horizon_minutes)
+    digest = dataset_content_sha256(ds)
+    key = _data_key(seed, orders_per_day, horizon_minutes)
+    table: dict[str, str] = json.loads(expected.read_text("utf-8")) if expected.exists() else {}
+
+    if update:
+        table[key] = digest
+        expected.parent.mkdir(parents=True, exist_ok=True)
+        expected.write_text(json.dumps(table, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        console.print(f"[yellow]Recorded[/yellow] {key} -> {digest}")
+        return
+
+    ok = True
+    if key not in table:
+        console.print(f"[red]No committed hash for[/red] {key} in {expected}")
+        ok = False
+    elif table[key] != digest:
+        console.print(f"[red]MISMATCH[/red] {key}\n  committed:   {table[key]}\n  regenerated: {digest}")
+        ok = False
+    else:
+        console.print(f"[green]OK[/green] {key} sha256={digest}")
+
+    if dataset is not None:
+        on_disk = dataset_content_sha256(load_dataset_snapshot(dataset))
+        if on_disk != digest:
+            console.print(f"[red]On-disk snapshot differs[/red] {dataset}: {on_disk} != {digest}")
+            ok = False
+        else:
+            console.print(f"[green]On-disk snapshot matches[/green] {dataset}")
+    if not ok:
         raise typer.Exit(code=1)
 
 
@@ -286,6 +342,128 @@ def backtest(
     console.print(f"Parquet: {out['parquet_path']}")
     console.print(f"HTML:    {out['html_path']}")
     console.print(f"PDF:     {out['pdf_path']}")
+
+
+@app.command()
+def benchmark(
+    n_seeds: Annotated[int, typer.Option("--n-seeds", min=2, help="Number of evaluation seeds")] = 20,
+    first_seed: Annotated[int, typer.Option("--first-seed")] = 1001,
+    ppo_timesteps: Annotated[int, typer.Option("--ppo-timesteps")] = 15000,
+    out: Annotated[Path, typer.Option("--out", help="Output directory for benchmark.md / benchmark.json")] = Path("docs/results"),
+    work_dir: Annotated[Path, typer.Option("--work-dir", help="Scratch dir for events/models")] = Path("artifacts/benchmark"),
+    verify: Annotated[bool, typer.Option("--verify", help="Regenerate and compare hashes with the committed benchmark.json")] = False,
+    render_only: Annotated[bool, typer.Option("--render-only", help="Re-render benchmark.md from the committed benchmark.json (no simulation)")] = False,
+) -> None:
+    """Run ALL registered policies x scenarios x seeds with CIs; one command regenerates the published table."""
+    import dataclasses
+    import shutil
+
+    from app.experiments.benchmark import (
+        BenchmarkConfig,
+        run_benchmark,
+        verify_against,
+        write_outputs,
+    )
+
+    if render_only:
+        from app.experiments.benchmark import render_markdown
+
+        committed = json.loads((out / "benchmark.json").read_text(encoding="utf-8"))
+        (out / "benchmark.md").write_text(render_markdown(committed) + "\n", encoding="utf-8")
+        console.print(f"[green]Re-rendered[/green] {out / 'benchmark.md'}")
+        return
+
+    cfg = dataclasses.replace(
+        BenchmarkConfig.default(n_seeds=n_seeds, first_seed=first_seed), ppo_timesteps=ppo_timesteps
+    )
+    if work_dir.exists():
+        shutil.rmtree(work_dir)
+    console.print(
+        f"Running {len(cfg.policies)} policies x {len(cfg.scenarios)} scenarios x {len(cfg.seeds)} seeds ..."
+    )
+    result = run_benchmark(cfg, work_dir)
+    console.print(f"config_hash={result['config_hash']} results_sha256={result['results_sha256']}")
+    if verify:
+        problems, notes = verify_against(result, out / "benchmark.json")
+        for note in notes:
+            console.print(f"[yellow]NOTE[/yellow] {note}")
+        if problems:
+            for prob in problems:
+                console.print(f"[red]MISMATCH[/red] {prob}")
+            write_outputs(result, work_dir / "regenerated")
+            console.print(f"Regenerated output kept in {work_dir / 'regenerated'} for diffing.")
+            raise typer.Exit(code=1)
+        if notes:
+            console.print(
+                "[green]Reproduced: config, datasets and every deterministic policy match exactly; "
+                "only the learned policy differs (see notes).[/green]"
+            )
+        else:
+            console.print("[green]Reproduced: config and per-run results hashes match the committed benchmark.[/green]")
+        return
+    js, md = write_outputs(result, out)
+    console.print(f"[green]Wrote[/green] {md} and {js}")
+
+
+@app.command()
+def evaluate(
+    bundle: Annotated[Path, typer.Option("--bundle", help="Folder with your locations/vehicles/skus/orders tables (CSV or Parquet)")],
+    out: Annotated[Path, typer.Option("--out", help="Where to write pilot_report.md / pilot_report.json")] = Path("artifacts/pilot"),
+    n_seeds: Annotated[int, typer.Option("--n-seeds", min=2, help="Simulator seeds per policy and scenario")] = 10,
+    first_seed: Annotated[int, typer.Option("--first-seed")] = 1,
+    scenarios: Annotated[str, typer.Option("--scenarios", help="Comma-separated stock scenarios")] = "baseline_normal,peak_surge_breakdown,storm_tight_sla",
+    policies: Annotated[str | None, typer.Option("--policies", help="Comma-separated policy ids (default: all except ppo_agent)")] = None,
+    horizon_minutes: Annotated[float | None, typer.Option("--horizon-minutes", help="Default: last promise + 12 h, whole days")] = None,
+    work_dir: Annotated[Path, typer.Option("--work-dir")] = Path("artifacts/evaluate-work"),
+    verify: Annotated[bool, typer.Option("--verify", help="Re-run and compare with the pilot_report.json in --out")] = False,
+) -> None:
+    """Evaluate every dispatch policy on YOUR network and orders; writes a pilot report with 95 % CIs."""
+    import shutil
+
+    from app.data.bundle import BundleError, load_bundle
+    from app.experiments.evaluate import (
+        DEFAULT_EVAL_POLICIES,
+        EvaluateConfig,
+        run_evaluation,
+        verify_pilot,
+        write_pilot_outputs,
+    )
+
+    try:
+        dataset, report = load_bundle(bundle)
+    except BundleError as exc:
+        console.print(f"[red]Bundle rejected:[/red] {exc}")
+        raise typer.Exit(code=2) from exc
+    console.print(
+        f"Loaded {bundle}: " + ", ".join(f"{v} {k}" for k, v in report.counts.items())
+        + (" [yellow](synthetic example)[/yellow]" if report.synthetic else "")
+    )
+    for d in report.defaults:
+        console.print(f"[yellow]default[/yellow] {d}")
+    cfg = EvaluateConfig(
+        seeds=tuple(range(first_seed, first_seed + n_seeds)),
+        scenarios=tuple(s.strip() for s in scenarios.split(",") if s.strip()),
+        policies=tuple(p.strip() for p in policies.split(",")) if policies else DEFAULT_EVAL_POLICIES,
+        horizon_minutes=horizon_minutes,
+    )
+    if work_dir.exists():
+        shutil.rmtree(work_dir)
+    console.print(f"Running {len(cfg.policies)} policies x {len(cfg.scenarios)} scenarios x {len(cfg.seeds)} seeds ...")
+    try:
+        result = run_evaluation(dataset, report, cfg, work_dir)
+    except ValueError as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(code=2) from exc
+    if verify:
+        problems = verify_pilot(result, out / "pilot_report.json")
+        for prob in problems:
+            console.print(f"[red]MISMATCH[/red] {prob}")
+        if problems:
+            raise typer.Exit(code=1)
+        console.print("[green]Reproduced: pilot report hashes match.[/green]")
+        return
+    js, md = write_pilot_outputs(result, out)
+    console.print(f"[green]Wrote[/green] {md} and {js}")
 
 
 @app.command()
@@ -479,6 +657,13 @@ def route_matrix_cmd(
         f"Provider={matrix.provider} | Profile={matrix.profile} | "
         f"CacheHit={matrix.cache_hit} | SHA256={matrix.matrix_sha256}"
     )
+    source = str(matrix.raw_metadata.get("adapter") or matrix.raw_metadata.get("source") or "unknown")
+    console.print(f"Source={source}")
+    if "fallback" in source:
+        console.print(
+            "[yellow]No live routing server was used: values are the deterministic planar "
+            "approximation. Pass --base-url to query a real OSRM/GraphHopper instance.[/yellow]"
+        )
 
 
 if __name__ == "__main__":
