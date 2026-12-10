@@ -4,6 +4,7 @@
 
 ### Added
 - `evaluate --annual-orders N` (plus `--currency`, `--currency-per-cost-unit`, `--value-per-on-time-order`) adds a **Projected annual impact** section to the pilot report: the recommended switch per scenario, cost per return now and after, and yearly cost saved and extra on-time returns with 95 % intervals. It is computed from the paired comparisons, so the hashes and `--verify` are unchanged.
+- `bundle.json` `cost_rates`: a company's own late, unserved, overflow, holding, stockout, violation and empty-mile rates replace the simulator's assumed ones. They are validated, included in the config hash, and each rate is marked `(yours)` or `(assumed)` in the report.
 
 ### Changed
 - The recommended policy in pilot findings now excludes policies with hard-constraint violations. The committed example's findings are unchanged.

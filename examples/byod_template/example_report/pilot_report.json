@@ -1,5 +1,6 @@
 {
   "bundle": {
+    "cost_rates": {},
     "counts": {
       "lanes": 0,
       "locations": 10,
@@ -13,7 +14,8 @@
       "lanes: not provided, so distances are straight-line x 1.18 between location coordinates at 42 km/h",
       "drivers: not provided, so one driver per vehicle with a 540-minute shift cap",
       "calendars: not provided, so drivers work 06:00-22:00 and hubs 06:00-23:00, every day",
-      "inventory: not provided, so every hub starts with 30 units and 35 refurb kits per SKU"
+      "inventory: not provided, so every hub starts with 30 units and 35 refurb kits per SKU",
+      "cost rates: not provided in bundle.json, so the simulator's assumed rates are used (see the penalty rates in the impact section)"
     ],
     "order_span_minutes": 1440.0,
     "source_dir": "examples/byod_template/example",
@@ -2178,7 +2180,7 @@
   },
   "n_runs": 120,
   "provenance": {
-    "git_commit": "5ffdf68",
+    "git_commit": "b5974f8",
     "git_dirty": true,
     "numpy": "2.5.5",
     "python": "3.12.13",

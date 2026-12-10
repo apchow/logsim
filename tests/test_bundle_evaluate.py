@@ -33,7 +33,7 @@ def test_example_loads_and_names_every_default() -> None:
     assert rep.synthetic is True and ds.is_synthetic is True
     assert rep.counts["orders"] == 40 and rep.counts["return_hubs"] == 2
     assert rep.tables_loaded == ["locations", "vehicles", "skus", "orders"]
-    assert {d.split(":")[0] for d in rep.defaults} == {"lanes", "drivers", "calendars", "inventory"}
+    assert {d.split(":")[0] for d in rep.defaults} == {"lanes", "drivers", "calendars", "inventory", "cost rates"}
 
 
 def test_missing_required_table_is_rejected(tmp_path: Path) -> None:
@@ -181,3 +181,54 @@ def test_cli_money_flags_need_annual_orders(tmp_path: Path) -> None:
                                  "--value-per-on-time-order", "3"])
     assert r.exit_code == 2
     assert "need --annual-orders" in r.output
+
+
+def test_bundle_cost_rates_drive_the_run(tmp_path: Path) -> None:
+    import json
+
+    from app.experiments.evaluate import Economics, impact_projection, render_pilot_markdown
+
+    src = _copy_example(tmp_path)
+    manifest = json.loads((src / "bundle.json").read_text())
+    cfg = EvaluateConfig(seeds=(1, 2), scenarios=("baseline_normal",), policies=("current_replay", "fifo_edf"))
+    _, rep0 = load_bundle(src)
+    assert any(d.startswith("cost rates: not provided") for d in rep0.defaults)
+    manifest["cost_rates"] = {"late_penalty_per_hour": 2.0, "unserved_penalty_per_order": 140}
+    (src / "bundle.json").write_text(json.dumps(manifest))
+    ds, rep = load_bundle(src)
+    assert rep.cost_rates == {"late_penalty_per_hour": 2.0, "unserved_penalty_per_order": 140.0}
+    assert not any(d.startswith("cost rates") for d in rep.defaults)
+    res = run_evaluation(ds, rep, cfg, tmp_path / "w", progress=False)
+    sim = res["config"]["simulation"]
+    assert sim["late_penalty_per_hour"] == 2.0 and sim["unserved_penalty_per_order"] == 140.0
+    ds0, _ = load_bundle(EXAMPLE)
+    res0 = run_evaluation(ds0, rep0, cfg, tmp_path / "w0", progress=False)
+    assert res["config_hash"] != res0["config_hash"]  # own rates are part of the reproducible config
+    res["impact"] = impact_projection(res, Economics(annual_orders=1000))
+    md = render_pilot_markdown(res)
+    assert "2 cost units per late hour (yours)" in md and "35 cost units per constraint breach (assumed)" in md
+
+
+@pytest.mark.parametrize("rates, msg", [
+    ({"fuel_per_litre": 1.0}, "unknown cost_rates"),
+    ({"late_penalty_per_hour": -1}, ">= 0"),
+    ({"late_penalty_per_hour": "8"}, ">= 0"),
+    ({"late_penalty_per_hour": True}, ">= 0"),
+    ([1, 2], "must be an object"),
+])
+def test_bundle_cost_rates_validated(tmp_path: Path, rates: object, msg: str) -> None:
+    import json
+
+    src = _copy_example(tmp_path)
+    manifest = json.loads((src / "bundle.json").read_text())
+    manifest["cost_rates"] = rates
+    (src / "bundle.json").write_text(json.dumps(manifest))
+    with pytest.raises(BundleError, match=msg):
+        load_bundle(src)
+
+
+def test_bundle_json_must_be_an_object(tmp_path: Path) -> None:
+    src = _copy_example(tmp_path)
+    (src / "bundle.json").write_text("not json")
+    with pytest.raises(BundleError, match="not valid JSON"):
+        load_bundle(src)

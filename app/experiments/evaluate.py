@@ -117,7 +117,7 @@ def run_evaluation(
     adapted = adapt_scenarios(cfg.scenarios, dataset, horizon)
     settings, ppo_path = bench_settings(work_dir)
     settings = settings.model_copy(
-        update={"simulation": settings.simulation.model_copy(update={"horizon_minutes": horizon})}
+        update={"simulation": settings.simulation.model_copy(update={"horizon_minutes": horizon, **report.cost_rates})}
     )
     df = run_grid(cfg.seeds, adapted.scenarios, cfg.policies, lambda _seed: dataset, settings, ppo_path, progress)
     summary, comparison = summarize(df, cfg.baseline)
@@ -290,7 +290,10 @@ def _rates(result: dict[str, Any]) -> str:
         "violation_penalty_per_attempt": "per constraint breach",
         "stockout_penalty_per_unit": "per stockout unit",
     }
-    return ", ".join(f"{sim[k]:g} cost units {v}" for k, v in names.items() if k in sim)
+    own = set(result["bundle"].get("cost_rates") or {})
+    return ", ".join(
+        f"{sim[k]:g} cost units {v}" + (" (yours)" if k in own else " (assumed)") for k, v in names.items() if k in sim
+    )
 
 
 def _money(x: float, cur: str) -> str:
@@ -345,10 +348,11 @@ def render_impact(result: dict[str, Any]) -> list[str]:
         "How to read this:",
         "",
         "- **Operating cost** is the simulator's total cost: transport, holding and processing, **plus penalties** "
-        f"charged at assumed rates: {_rates(result)}. "
+        f"charged at these rates: {_rates(result)}. "
         "When penalties dominate, most of the saving is avoided lateness and unserved returns, valued at those "
-        "rates. **Check the cost per return against your real figure first**; if it is far off, set the rates "
-        "in `configs/base.yaml` to your own and re-run. A negative saving means the recommended rule costs more to run.",
+        "rates. **Check the cost per return against your real figure first**; if it is far off, put your own "
+        "rates in the bundle's `bundle.json` under `cost_rates` and re-run. "
+        "A negative saving means the recommended rule costs more to run.",
     ]
     if e["value_per_on_time_order"] is not None:
         lines.append(

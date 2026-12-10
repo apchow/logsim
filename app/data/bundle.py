@@ -9,8 +9,9 @@ documented format and the code can't drift apart. Unlike the older demo loader i
   :class:`BundleReport` and printed at the top of the pilot report;
 * unknown columns, dangling references and malformed values fail with the file and row.
 
-An optional ``bundle.json`` may hold ``{"name": ..., "synthetic": true}``; data are treated as real
-(``is_synthetic=False``) unless it says otherwise.
+An optional ``bundle.json`` may hold ``{"name": ..., "synthetic": true, "cost_rates": {...}}``; data are
+treated as real (``is_synthetic=False``) unless it says otherwise. ``cost_rates`` replaces the simulator's
+assumed cost and penalty rates (keys in :data:`COST_RATE_KEYS`) with the company's own.
 """
 
 from __future__ import annotations
@@ -57,6 +58,34 @@ class BundleError(ValueError):
     """A bundle that can't be evaluated; the message names the file and row."""
 
 
+# bundle.json "cost_rates" key -> what it prices (all in the bundle's cost units)
+COST_RATE_KEYS: dict[str, str] = {
+    "late_penalty_per_hour": "each hour a return is picked up late",
+    "unserved_penalty_per_order": "each return not served by the end of the horizon",
+    "violation_penalty_per_attempt": "each dispatch that breaks a hard constraint",
+    "overflow_carrier_cost_per_order": "each return sent to the overflow carrier",
+    "holding_cost_per_unit_hour": "each unit-hour of stock held at a hub",
+    "stockout_penalty_per_unit": "each unit short of refurb kits",
+    "empty_mile_cost_factor": "the share of a lane's cost charged for an empty leg",
+}
+
+
+def parse_cost_rates(raw: Any) -> dict[str, float]:
+    if raw is None:
+        return {}
+    if not isinstance(raw, dict):
+        raise BundleError('bundle.json: "cost_rates" must be an object of name: number')
+    unknown = sorted(set(raw) - set(COST_RATE_KEYS))
+    if unknown:
+        raise BundleError(f"bundle.json: unknown cost_rates {unknown}; allowed: {sorted(COST_RATE_KEYS)}")
+    out: dict[str, float] = {}
+    for k, v in raw.items():
+        if isinstance(v, bool) or not isinstance(v, int | float) or not math.isfinite(v) or v < 0:
+            raise BundleError(f"bundle.json: cost_rates.{k} must be a number >= 0, got {v!r}")
+        out[k] = float(v)
+    return dict(sorted(out.items()))
+
+
 @dataclass
 class BundleReport:
     """What was loaded from the customer's files and what was defaulted."""
@@ -68,6 +97,7 @@ class BundleReport:
     dataset_sha256: str = ""
     order_span_minutes: float = 0.0
     synthetic: bool = False
+    cost_rates: dict[str, float] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -78,6 +108,7 @@ class BundleReport:
             "dataset_sha256": self.dataset_sha256,
             "order_span_minutes": self.order_span_minutes,
             "synthetic": self.synthetic,
+            "cost_rates": self.cost_rates,
         }
 
 
@@ -273,8 +304,19 @@ def load_bundle(bundle_dir: str | Path, dataset_id: str | None = None) -> tuple[
 
     manifest: dict[str, Any] = {}
     if (src / "bundle.json").exists():
-        manifest = json.loads((src / "bundle.json").read_text(encoding="utf-8"))
+        try:
+            manifest = json.loads((src / "bundle.json").read_text(encoding="utf-8"))
+        except json.JSONDecodeError as exc:
+            raise BundleError(f"bundle.json: not valid JSON ({exc})") from exc
+        if not isinstance(manifest, dict):
+            raise BundleError("bundle.json: must be a JSON object")
     synthetic = bool(manifest.get("synthetic", False))
+    cost_rates = parse_cost_rates(manifest.get("cost_rates"))
+    if not cost_rates:
+        defaults.append(
+            "cost rates: not provided in bundle.json, so the simulator's assumed rates are used "
+            "(see the penalty rates in the impact section)"
+        )
     if synthetic:
         orders = [o.model_copy(update={"is_synthetic": True}) for o in orders]
 
@@ -312,6 +354,7 @@ def load_bundle(bundle_dir: str | Path, dataset_id: str | None = None) -> tuple[
         dataset_sha256=dataset_content_sha256(dataset),
         order_span_minutes=max(o.promise_window_end_minute for o in orders),
         synthetic=synthetic,
+        cost_rates=cost_rates,
     )
     return dataset, report
 

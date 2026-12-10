@@ -69,7 +69,7 @@ Each table is a `.csv` file (or `.parquet`) with a header row. **Column names ar
 | `drivers.csv` (`driver_id, assigned_vehicle_id, max_shift_minutes`) | one driver per vehicle, 540-minute Hours-of-Service cap |
 | `calendars.csv` (`calendar_id, shift_start_hour, shift_end_hour, max_continuous_hours`; `working_days` isn't supported in CSV, so every day counts as a working day) | drivers 06:00–22:00, hubs 06:00–23:00 |
 | `inventory.csv` (`timestamp_minute, location_id, sku_id, on_hand_restock_units, refurb_kit_units, reorder_point`) | 30 units and 35 refurb kits per hub × SKU |
-| `bundle.json` | `{"name": "...", "synthetic": false}`; set `"synthetic": true` for made-up data, and the report will say so |
+| `bundle.json` | `{"name": "...", "synthetic": false, "cost_rates": {...}}`. Set `"synthetic": true` for made-up data, and the report will say so. `cost_rates` holds your own rates, which replace the simulator's assumed ones (see below) |
 
 ## What the evaluation does
 
@@ -104,7 +104,30 @@ For each scenario the section shows:
 
 The figures scale the paired differences linearly to your volume. They don't change the simulation, its hashes or `--verify`.
 
-**Check the cost per return first.** Simulated cost includes penalties at assumed rates (`late_penalty_per_hour`, `unserved_penalty_per_order` and others in `configs/base.yaml`). If cost per return is far from what you actually pay, set those rates to your own and re-run. Otherwise the yearly figure mostly reflects the assumed penalties.
+**Check the cost per return first.** Simulated cost includes penalties. Unless you give your own rates, they are the simulator's assumed ones, and the report marks each rate `(assumed)` or `(yours)`. If cost per return is far from what you actually pay, add your rates to `bundle.json` and re-run:
+
+```json
+{
+  "name": "acme-returns-2026",
+  "cost_rates": {
+    "late_penalty_per_hour": 6.5,
+    "unserved_penalty_per_order": 120,
+    "overflow_carrier_cost_per_order": 38
+  }
+}
+```
+
+| key | what it prices (in your cost units) | assumed default |
+|---|---|---|
+| `late_penalty_per_hour` | each hour a return is picked up late | 8 |
+| `unserved_penalty_per_order` | each return not served by the end of the horizon | 55 |
+| `violation_penalty_per_attempt` | each dispatch that breaks a hard constraint | 35 |
+| `overflow_carrier_cost_per_order` | each return sent to the overflow carrier | 42 |
+| `holding_cost_per_unit_hour` | each unit-hour of stock held at a hub | 0.05 |
+| `stockout_penalty_per_unit` | each unit short of refurb kits | 25 |
+| `empty_mile_cost_factor` | share of a lane's cost charged for an empty leg | 0.45 |
+
+Unknown keys and negative values are rejected. Your rates become part of the config hash, so `--verify` covers them.
 
 ## Limits to keep in mind
 
