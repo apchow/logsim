@@ -416,6 +416,10 @@ def evaluate(
     horizon_minutes: Annotated[float | None, typer.Option("--horizon-minutes", help="Default: last promise + 12 h, whole days")] = None,
     work_dir: Annotated[Path, typer.Option("--work-dir")] = Path("artifacts/evaluate-work"),
     verify: Annotated[bool, typer.Option("--verify", help="Re-run and compare with the pilot_report.json in --out")] = False,
+    annual_orders: Annotated[int | None, typer.Option("--annual-orders", min=1, help="Your yearly return volume; adds a projected annual impact section")] = None,
+    currency: Annotated[str, typer.Option("--currency", help="Label for money, e.g. USD")] = "cost units",
+    currency_per_cost_unit: Annotated[float, typer.Option("--currency-per-cost-unit", help="Money per simulated cost unit")] = 1.0,
+    value_per_on_time_order: Annotated[float | None, typer.Option("--value-per-on-time-order", help="What one more on-time return is worth to you, beyond the simulated late penalties")] = None,
 ) -> None:
     """Evaluate every dispatch policy on YOUR network and orders; writes a pilot report with 95 % CIs."""
     import shutil
@@ -423,12 +427,25 @@ def evaluate(
     from app.data.bundle import BundleError, load_bundle
     from app.experiments.evaluate import (
         DEFAULT_EVAL_POLICIES,
+        HISTORY_REPLAY,
+        Economics,
         EvaluateConfig,
+        impact_projection,
         run_evaluation,
         verify_pilot,
         write_pilot_outputs,
     )
 
+    econ = None
+    if annual_orders is not None:
+        try:
+            econ = Economics(annual_orders, currency.strip() or "cost units", currency_per_cost_unit, value_per_on_time_order)
+        except ValueError as exc:
+            console.print(f"[red]{exc}[/red]")
+            raise typer.Exit(code=2) from exc
+    elif value_per_on_time_order is not None or currency_per_cost_unit != 1.0:
+        console.print("[red]--currency-per-cost-unit and --value-per-on-time-order need --annual-orders[/red]")
+        raise typer.Exit(code=2)
     try:
         dataset, report = load_bundle(bundle)
     except BundleError as exc:
@@ -440,10 +457,19 @@ def evaluate(
     )
     for d in report.defaults:
         console.print(f"[yellow]default[/yellow] {d}")
+    chosen = tuple(p.strip() for p in policies.split(",")) if policies else DEFAULT_EVAL_POLICIES
+    if report.dispatch_log and not policies:
+        chosen = (HISTORY_REPLAY, *chosen)
+    baseline = HISTORY_REPLAY if HISTORY_REPLAY in chosen else "current_replay"
+    if report.dispatch_log:
+        console.print(
+            f"Dispatch log: {len(report.dispatch_log)} recorded decisions; baseline is {baseline}"
+        )
     cfg = EvaluateConfig(
         seeds=tuple(range(first_seed, first_seed + n_seeds)),
         scenarios=tuple(s.strip() for s in scenarios.split(",") if s.strip()),
-        policies=tuple(p.strip() for p in policies.split(",")) if policies else DEFAULT_EVAL_POLICIES,
+        policies=chosen,
+        baseline=baseline,
         horizon_minutes=horizon_minutes,
     )
     if work_dir.exists():
@@ -454,6 +480,8 @@ def evaluate(
     except ValueError as exc:
         console.print(f"[red]{exc}[/red]")
         raise typer.Exit(code=2) from exc
+    if econ is not None:
+        result["impact"] = impact_projection(result, econ)
     if verify:
         problems = verify_pilot(result, out / "pilot_report.json")
         for prob in problems:

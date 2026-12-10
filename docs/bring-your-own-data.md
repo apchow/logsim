@@ -69,16 +69,82 @@ Each table is a `.csv` file (or `.parquet`) with a header row. **Column names ar
 | `drivers.csv` (`driver_id, assigned_vehicle_id, max_shift_minutes`) | one driver per vehicle, 540-minute Hours-of-Service cap |
 | `calendars.csv` (`calendar_id, shift_start_hour, shift_end_hour, max_continuous_hours`; `working_days` isn't supported in CSV, so every day counts as a working day) | drivers 06:00–22:00, hubs 06:00–23:00 |
 | `inventory.csv` (`timestamp_minute, location_id, sku_id, on_hand_restock_units, refurb_kit_units, reorder_point`) | 30 units and 35 refurb kits per hub × SKU |
-| `bundle.json` | `{"name": "...", "synthetic": false}`; set `"synthetic": true` for made-up data, and the report will say so |
+| `dispatch_log.csv` (`order_id, vehicle_id, dispatch_minute` or `dispatched_at`) | no replay of your own decisions; the baseline is the assumed `current_replay` rule. See [Replay your own dispatch history](#replay-your-own-dispatch-history) |
+| `bundle.json` | `{"name": "...", "synthetic": false, "cost_rates": {...}}`. Set `"synthetic": true` for made-up data, and the report will say so. `cost_rates` holds your own rates, which replace the simulator's assumed ones (see below) |
 
 ## What the evaluation does
 
 - **Policies:** all built-in policies except `ppo_agent`, which must first be trained on your data (a pilot step).
-- **Baseline:** `current_replay`, an assumed rule of fixed sweeps at 10:00 and 16:00. **Check whether this resembles your current rule.** A paid pilot replaces it with a replay of your own historical decisions.
+- **Baseline:** with a `dispatch_log`, `history_replay`, a replay of your own recorded decisions. Without one, `current_replay`, an assumed rule of fixed sweeps at 10:00 and 16:00: **check whether this resembles your current rule**. When a log is given, `current_replay` still runs as one of the compared policies.
 - **Seeds:** your orders are fixed. Seeds vary transit noise, disruption timing and inspection outcomes. All policies see the same randomness for a given seed (paired comparison).
 - **Scenarios:** `baseline_normal`, `peak_surge_breakdown` and `storm_tight_sla`. Their disruption timings are scaled to your data's time span, and their vehicle and hub targets are mapped to your own IDs. Every adaptation is listed in the report.
 - **Horizon:** the last promise time plus 12 hours, rounded up to whole days. Override it with `--horizon-minutes`.
 - **Statistics:** mean ± 95 % Student-t interval, paired t-tests against the baseline, Holm-Bonferroni correction.
+
+## Replay your own dispatch history
+
+The strongest baseline is what you actually did. Add `dispatch_log.csv` with one row per dispatched order:
+
+| column | meaning |
+|---|---|
+| `order_id` | an order from `orders.csv` |
+| `vehicle_id` | the vehicle that took it, or `overflow` for a third-party carrier |
+| `dispatch_minute` **or** `dispatched_at` | when you dispatched it: minutes on the same clock as your orders, or a UTC timestamp if your orders use `created_at` |
+
+The baseline then becomes `history_replay`. At each decision it sends every order whose logged time has come to its logged vehicle, as long as the simulated vehicle can legally take it. Otherwise the order waits for the next decision, so the replay never breaks a hard constraint. Orders missing from the log are never dispatched, as in your record. When a stress scenario adds extra orders by copying real ones, each copy is handled like the order it copies: same vehicle, same delay after creation.
+
+The report prints **replay fidelity** per scenario: the share of logged dispatches reproduced within one decision interval, later, or not at all. On the scenario that matches the period of your log, fidelity should be high. If it isn't, the simulated network (distances, shift lengths, capacities) differs from yours, and calibrating that is the first step of a pilot. Replaying a recorded `fifo_edf` run reproduces its results exactly; that is part of the test suite.
+
+The log is validated: unknown orders and vehicles, duplicate rows, and dispatches before an order existed are rejected with the row number. Its SHA-256 is part of the config hash.
+
+## Put a yearly figure on it
+
+Add your volume, and optionally your money figures, to get a **Projected annual impact** section:
+
+```bash
+uv run logisticsbt evaluate --bundle your_bundle --out artifacts/pilot \
+  --annual-orders 120000 --currency USD --currency-per-cost-unit 1.0 --value-per-on-time-order 4
+```
+
+| flag | meaning |
+|---|---|
+| `--annual-orders` | returns you handle per year; required for the section |
+| `--currency` | label for money (default `cost units`) |
+| `--currency-per-cost-unit` | what one simulated cost unit is worth; `1` if your costs are already in currency |
+| `--value-per-on-time-order` | what one more on-time return is worth to you **beyond** the simulated late penalty (sooner refunds, fewer support contacts, kept customers) |
+
+For each scenario the section shows:
+
+- the recommended switch: the best on-time policy that serves at least as many returns as your rule and breaks no hard constraint;
+- cost per return now and after the switch;
+- yearly operating cost saved and extra on-time returns, each with its 95 % interval.
+
+The figures scale the paired differences linearly to your volume. They don't change the simulation, its hashes or `--verify`.
+
+**Check the cost per return first.** Simulated cost includes penalties. Unless you give your own rates, they are the simulator's assumed ones, and the report marks each rate `(assumed)` or `(yours)`. If cost per return is far from what you actually pay, add your rates to `bundle.json` and re-run:
+
+```json
+{
+  "name": "acme-returns-2026",
+  "cost_rates": {
+    "late_penalty_per_hour": 6.5,
+    "unserved_penalty_per_order": 120,
+    "overflow_carrier_cost_per_order": 38
+  }
+}
+```
+
+| key | what it prices (in your cost units) | assumed default |
+|---|---|---|
+| `late_penalty_per_hour` | each hour a return is picked up late | 8 |
+| `unserved_penalty_per_order` | each return not served by the end of the horizon | 55 |
+| `violation_penalty_per_attempt` | each dispatch that breaks a hard constraint | 35 |
+| `overflow_carrier_cost_per_order` | each return sent to the overflow carrier | 42 |
+| `holding_cost_per_unit_hour` | each unit-hour of stock held at a hub | 0.05 |
+| `stockout_penalty_per_unit` | each unit short of refurb kits | 25 |
+| `empty_mile_cost_factor` | share of a lane's cost charged for an empty leg | 0.45 |
+
+Unknown keys and negative values are rejected. Your rates become part of the config hash, so `--verify` covers them.
 
 ## Limits to keep in mind
 
