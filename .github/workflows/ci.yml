@@ -47,3 +47,10 @@ jobs:
       - run: uv sync --extra dev
       - name: Regenerate benchmark and compare hashes with docs/results/benchmark.json
         run: uv run logisticsbt benchmark --verify
+      - name: Keep regenerated results for diffing
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: benchmark-regenerated
+          path: artifacts/benchmark/regenerated/
+          if-no-files-found: ignore

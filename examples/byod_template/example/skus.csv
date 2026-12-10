@@ -1,0 +1,7 @@
+sku_id,name,category,unit_weight_kg,unit_volume_m3,unit_value_usd,recovery_value_usd,handling_class,inspection_minutes,restockable,refurbishable,refurb_kit_sku_id
+SKU-APP-01,Winter Jacket,apparel,1.2,0.018,140.0,98.0,standard,6.0,True,True,
+SKU-APP-02,Running Sneakers,footwear,1.0,0.015,115.0,78.0,standard,5.0,True,True,
+SKU-ELC-01,Noise-Cancelling Headphones,electronics,0.7,0.01,260.0,185.0,hazmat_battery,14.0,True,True,KIT-ELC
+SKU-ELC-02,Cordless Handheld Vacuum,appliances,3.1,0.036,210.0,135.0,hazmat_battery,16.0,False,True,KIT-ELC
+SKU-HOM-01,Ceramic Espresso Maker,home_kitchen,6.5,0.065,320.0,210.0,fragile,15.0,True,True,KIT-HOM
+SKU-HOM-02,Smart Air Purifier,home_appliances,5.2,0.055,190.0,120.0,fragile,12.0,True,True,

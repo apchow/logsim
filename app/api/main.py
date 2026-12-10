@@ -6,6 +6,7 @@ from typing import Annotated, Any
 
 from fastapi import Body, FastAPI, HTTPException
 
+from app import __version__
 from app.api.schemas import (
     AnalyzeRequest,
     BacktestRequest,
@@ -39,7 +40,7 @@ from app.policies.registry import available_policy_ids
 
 app = FastAPI(
     title="Logistics Backtester API",
-    version="0.1.0",
+    version=__version__,
     description="Discrete-event backtesting API for reverse-logistics AI, OR-Tools, and rule policies.",
 )
 

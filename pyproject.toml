@@ -4,11 +4,12 @@ build-backend = "hatchling.build"
 
 [project]
 name = "logistics-backtester"
-version = "0.1.0"
-description = "Production-ready discrete-event backtesting platform for AI reverse-logistics decision policies."
+version = "0.2.0"
+description = "Research-grade discrete-event simulator for testing reverse-logistics dispatch policies on synthetic or your own data."
 readme = "README.md"
 requires-python = ">=3.11"
-license = { text = "MIT" }
+license = "AGPL-3.0-or-later"
+license-files = ["LICENSE"]
 authors = [
   { name = "Logistics Backtester Team" }
 ]

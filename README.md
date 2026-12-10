@@ -1,6 +1,12 @@
-# Logistics Backtester
+# logsim: Logistics Backtester
 
-Research prototype for backtesting AI, optimization, and rule-based operational policies on discrete-event **reverse logistics** simulations (return pickup dispatching & hub triage).
+[![CI](https://github.com/apchow/logsim/actions/workflows/ci.yml/badge.svg)](https://github.com/apchow/logsim/actions/workflows/ci.yml)
+[![License: AGPL-3.0 or commercial](https://img.shields.io/badge/license-AGPL--3.0%20%7C%20commercial-blue)](COMMERCIAL-LICENSE.md)
+[![Validation](https://img.shields.io/badge/validation-expected%20vs%20actual-informational)](docs/validation.md)
+
+Research-grade simulator for backtesting AI, optimization and rule-based policies on discrete-event **reverse logistics** (return-pickup dispatching and hub triage). Every published number reproduces from one command and a hash.
+
+**Test dispatch rules on your own network:** `uv run logisticsbt evaluate --bundle your_data/` ([format](docs/bring-your-own-data.md), [example report](examples/byod_template/example_report/pilot_report.md)). For a hands-on pilot or a commercial license, see [docs/business/PILOT.md](docs/business/PILOT.md) and [COMMERCIAL-LICENSE.md](COMMERCIAL-LICENSE.md).
 
 ## Capabilities
 
@@ -55,3 +61,8 @@ When set, clicking **Analyze Results with Gemini API** in the Gradio dashboard o
 Simulator correctness evidence (hand-computed cases, exact optimum, TSPLIB `pr107`, driver Hours-of-Service, and one documented limitation) is on [docs/validation.md](docs/validation.md); regenerate with `uv run python -m app.validation`.
 
 See [docs/architecture.md](docs/architecture.md), [docs/data-contract.md](docs/data-contract.md), [docs/schema.sql](docs/schema.sql), [docs/api.md](docs/api.md), and [docs/demo_walkthrough.md](docs/demo_walkthrough.md).
+
+## License
+
+logsim is dual-licensed under the [GNU AGPL-3.0-or-later](LICENSE) **or** a [commercial license](COMMERCIAL-LICENSE.md) for closed-source or hosted use without AGPL obligations. Contributions require the [CLA](CLA.md) ([CONTRIBUTING.md](CONTRIBUTING.md)). To cite, see [CITATION.cff](CITATION.cff).
+

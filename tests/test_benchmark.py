@@ -27,7 +27,7 @@ def test_same_config_gives_identical_hashes_and_verifies(tmp_path: Path) -> None
     assert a["n_runs"] == 2 * 1 * 3
 
     js, md = write_outputs(a, tmp_path / "out")
-    assert verify_against(b, js) == []
+    assert verify_against(b, js) == ([], [])
     assert a["config_hash"] in md.read_text(encoding="utf-8")
 
 
@@ -38,7 +38,8 @@ def test_changed_seed_list_changes_both_hashes_and_verify_fails(tmp_path: Path) 
     assert a["config_hash"] != c["config_hash"]
     assert a["results_sha256"] != c["results_sha256"]
     js, _ = write_outputs(a, tmp_path / "out")
-    assert len(verify_against(c, js)) >= 2
+    problems, _ = verify_against(c, js)
+    assert len(problems) >= 2
 
 
 def test_report_flags_cost_gaming_when_do_nothing_is_cheapest(tmp_path: Path) -> None:
@@ -56,3 +57,24 @@ def test_committed_benchmark_is_self_consistent() -> None:
     assert committed["n_runs"] == 9 * 3 * len(committed["config"]["benchmark"]["seeds"])
     page = (Path(__file__).resolve().parents[1] / "docs/results/benchmark.md").read_text()
     assert committed["config_hash"] in page and committed["results_sha256"] in page
+
+
+def test_verify_tolerates_only_learned_policy_drift_across_platforms(tmp_path: Path) -> None:
+    """A PPO weight difference may change ppo_agent rows, but never excuses a deterministic policy."""
+    import copy
+    import json
+
+    a = run_benchmark(CFG, tmp_path / "a", progress=False)
+    committed = copy.deepcopy(a)
+    committed["provenance"]["ppo_weights_sha256"] = "weights-from-another-cpu"
+    committed["results_sha256_by_policy"]["ppo_agent"] = "other"
+    committed["results_sha256"] = "other-total"
+    js = tmp_path / "committed.json"
+    js.write_text(json.dumps(committed), encoding="utf-8")
+    problems, notes = verify_against(a, js)
+    assert problems == [] and len(notes) == 2
+
+    committed["results_sha256_by_policy"]["fifo_edf"] = "tampered"
+    js.write_text(json.dumps(committed), encoding="utf-8")
+    problems, _ = verify_against(a, js)
+    assert any("fifo_edf" in p for p in problems)

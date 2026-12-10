@@ -7,7 +7,8 @@ _Update this file at the end of every working session. Newest state first; keep 
 ## State
 
 logsim is a SimPy reverse-logistics simulator with nine dispatch policies, a CLI, a FastAPI service, a stdio
-MCP server and a Gradio UI. It runs on **synthetic data only**.
+MCP server and a Gradio UI. It ships with synthetic data, and `logisticsbt evaluate` runs it on a company's own network.
+Version 0.2.0. Dual-licensed: AGPL-3.0-or-later or commercial.
 
 | Area | Status | Evidence |
 |---|---|---|
@@ -16,6 +17,10 @@ MCP server and a Gradio UI. It runs on **synthetic data only**.
 | Simulator validation | 38/39 checks pass, 1 documented limitation (HOS under mid-route disruptions) | `docs/validation.md` (regenerate: `uv run python -m app.validation`) |
 | Benchmark | 9 policies × 3 scenarios × 20 seeds, CIs, hashes | `docs/results/benchmark.md` (regenerate: `uv run logisticsbt benchmark`) |
 | API/MCP/Gradio drift | Tests fail if code and docs disagree | `docs/contracts/*.json`, `tests/test_contracts.py`, `tests/test_smoke_servers.py` |
+| Licensing | AGPL-3.0 `LICENSE` (verbatim from gnu.org, sha256 `0d96a4ff…`) + `COMMERCIAL-LICENSE.md` + `CLA.md`; CI `cla` job enforces the CLA on outside PRs | `.github/workflows/cla.yml` |
+| Bring your own data | `logisticsbt evaluate --bundle DIR` writes a reproducible pilot report | `docs/bring-your-own-data.md`, `examples/byod_template/`, `tests/test_bundle_evaluate.py` |
+| Business kit | Pilot scope, pricing **hypotheses**, outreach templates (nothing sent) | `docs/business/` |
+| Game | "Dispatch Desk" in the private repo `apchow/logsim-dispatch` | that repo's README |
 
 ## How to run
 
@@ -62,13 +67,19 @@ and, if results move, `uv run logisticsbt benchmark` (commit the new `docs/resul
    (`routing_source`), but no real OSRM/GraphHopper server has ever been exercised by the tests.
 8. **No VRP benchmark.** Validation covers the tour builder (TSPLIB `pr107`, 0.70 % over optimum) but not CVRP/VRPTW,
    because the engine is not a VRP solver. Disruption overlays have no hand-computed case.
-9. **Benchmark reproduction on GitHub is unproven.** `lint-type-test` passed on GitHub Actions (PR #2). The manual or
-   weekly `benchmark-reproduction` job has never run; it assumes PPO training is bit-reproducible on `ubuntu-latest`,
-   which has only been confirmed in the dev sandbox.
+9. **Benchmark reproduction on GitHub.** The first run of the `benchmark-reproduction` job (run 48641618024)
+   matched the config hash but **failed** because PPO training produced different weights on GitHub's CPUs,
+   which changed the `ppo_agent` rows and therefore the all-policy hash. `--verify` now compares every
+   deterministic policy exactly (per-policy hashes) and reports PPO drift as a note. Re-run status: see PR #2.
+10. **Pricing is untested.** `docs/business/PRICING.md` figures are effort-based hypotheses, not market data.
+    Record quotes and responses from the first discovery calls and revise them.
+11. **`examples/demo/` is outbound-shaped** (depot → customer, 2-hour windows), so every policy scores 0 % on time on
+    it. Use `examples/byod_template/` for returns. Either convert the demo to a returns network or delete it.
 
 ## Environment notes
 
 - Dev sandbox blocks `download.pytorch.org` / `download-r2.pytorch.org` by default; they were allow-listed for this session via an
   environment named `logsim`. Gradio telemetry hosts (`huggingface.co`, `api.gradio.app`) stay blocked and are harmless.
+- `www.gnu.org` was allow-listed (for the license text); its connection sometimes resets, so retry.
 - `UV_NATIVE_TLS` deprecation warning on every `uv run` is environmental, not from the repo.
 - `ingest` no longer dirties git: `data/synthetic/` is ignored.

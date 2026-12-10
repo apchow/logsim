@@ -2400,7 +2400,7 @@
       "1019": "a0cdaaa149d63e88247df9561167c88e7064349f51aeff581e457f96ac500e6f",
       "1020": "9493065bee3a7670d202eb71c0ae07da116f2fcc87611a4ab2c0cbfb7b8f3c5b"
     },
-    "git_commit": "e361e27",
+    "git_commit": "cda90f5",
     "git_dirty": true,
     "numpy": "2.5.5",
     "ppo_weights_sha256": "c5534df997342556bb19d8b8dca0b01ae07a4a55b92d0c493ae34df578b92c33",
@@ -2408,6 +2408,17 @@
     "uv_lock_hash": "4b11093a7d8d185a"
   },
   "results_sha256": "067116de332348776d9c984c9c6cca93fc52ea547757dca18234ec45f04d487b",
+  "results_sha256_by_policy": {
+    "current_replay": "ee2b99578c7da112ad11b7b7e99c10ec56ed95095f4edffb921de44dd633f517",
+    "do_nothing": "f3908a0884df9378006cc2e5659ea5ee1e3f5a7ffe9fcd45376c18876550d2ba",
+    "fifo_edf": "c714d9df1de24a6399521b1c86aeec87f33c2dddbf2e30491f5f4672c7e51492",
+    "fixed_batch": "b6480c6c9caf1f733bbf495138dc59e1c8a8f368786a16769f5cbdfc6634fec9",
+    "greedy_cost": "adf6dbde9cfb8bb206bf113bd364c571012fdd591d9c69dc47292cf494fd52fc",
+    "ml_risk_scorer": "258074e1cad24749449f9d910426661da6cdddb218201b061bec6a0a8e715d14",
+    "nearest_resource": "cde8537dfd245606d7bda1c1058e2f7e811d0062d2ade3997d0fc3f6a25aba20",
+    "ortools_optimizer": "bd72162eab2c59db69caf6a6b95b9ff4bab1847bab6049a6a345d1e81dfe7005",
+    "ppo_agent": "c10261c125d4bb15214fb23f52c0cebe674e5978160989e4078b106270e2b933"
+  },
   "summary": [
     {
       "constraint_violations": {

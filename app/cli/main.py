@@ -384,14 +384,85 @@ def benchmark(
     result = run_benchmark(cfg, work_dir)
     console.print(f"config_hash={result['config_hash']} results_sha256={result['results_sha256']}")
     if verify:
-        problems = verify_against(result, out / "benchmark.json")
+        problems, notes = verify_against(result, out / "benchmark.json")
+        for note in notes:
+            console.print(f"[yellow]NOTE[/yellow] {note}")
         if problems:
             for prob in problems:
                 console.print(f"[red]MISMATCH[/red] {prob}")
+            write_outputs(result, work_dir / "regenerated")
+            console.print(f"Regenerated output kept in {work_dir / 'regenerated'} for diffing.")
             raise typer.Exit(code=1)
-        console.print("[green]Reproduced: config and per-run results hashes match the committed benchmark.[/green]")
+        if notes:
+            console.print(
+                "[green]Reproduced: config, datasets and every deterministic policy match exactly; "
+                "only the learned policy differs (see notes).[/green]"
+            )
+        else:
+            console.print("[green]Reproduced: config and per-run results hashes match the committed benchmark.[/green]")
         return
     js, md = write_outputs(result, out)
+    console.print(f"[green]Wrote[/green] {md} and {js}")
+
+
+@app.command()
+def evaluate(
+    bundle: Annotated[Path, typer.Option("--bundle", help="Folder with your locations/vehicles/skus/orders tables (CSV or Parquet)")],
+    out: Annotated[Path, typer.Option("--out", help="Where to write pilot_report.md / pilot_report.json")] = Path("artifacts/pilot"),
+    n_seeds: Annotated[int, typer.Option("--n-seeds", min=2, help="Simulator seeds per policy and scenario")] = 10,
+    first_seed: Annotated[int, typer.Option("--first-seed")] = 1,
+    scenarios: Annotated[str, typer.Option("--scenarios", help="Comma-separated stock scenarios")] = "baseline_normal,peak_surge_breakdown,storm_tight_sla",
+    policies: Annotated[str | None, typer.Option("--policies", help="Comma-separated policy ids (default: all except ppo_agent)")] = None,
+    horizon_minutes: Annotated[float | None, typer.Option("--horizon-minutes", help="Default: last promise + 12 h, whole days")] = None,
+    work_dir: Annotated[Path, typer.Option("--work-dir")] = Path("artifacts/evaluate-work"),
+    verify: Annotated[bool, typer.Option("--verify", help="Re-run and compare with the pilot_report.json in --out")] = False,
+) -> None:
+    """Evaluate every dispatch policy on YOUR network and orders; writes a pilot report with 95 % CIs."""
+    import shutil
+
+    from app.data.bundle import BundleError, load_bundle
+    from app.experiments.evaluate import (
+        DEFAULT_EVAL_POLICIES,
+        EvaluateConfig,
+        run_evaluation,
+        verify_pilot,
+        write_pilot_outputs,
+    )
+
+    try:
+        dataset, report = load_bundle(bundle)
+    except BundleError as exc:
+        console.print(f"[red]Bundle rejected:[/red] {exc}")
+        raise typer.Exit(code=2) from exc
+    console.print(
+        f"Loaded {bundle}: " + ", ".join(f"{v} {k}" for k, v in report.counts.items())
+        + (" [yellow](synthetic example)[/yellow]" if report.synthetic else "")
+    )
+    for d in report.defaults:
+        console.print(f"[yellow]default[/yellow] {d}")
+    cfg = EvaluateConfig(
+        seeds=tuple(range(first_seed, first_seed + n_seeds)),
+        scenarios=tuple(s.strip() for s in scenarios.split(",") if s.strip()),
+        policies=tuple(p.strip() for p in policies.split(",")) if policies else DEFAULT_EVAL_POLICIES,
+        horizon_minutes=horizon_minutes,
+    )
+    if work_dir.exists():
+        shutil.rmtree(work_dir)
+    console.print(f"Running {len(cfg.policies)} policies x {len(cfg.scenarios)} scenarios x {len(cfg.seeds)} seeds ...")
+    try:
+        result = run_evaluation(dataset, report, cfg, work_dir)
+    except ValueError as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(code=2) from exc
+    if verify:
+        problems = verify_pilot(result, out / "pilot_report.json")
+        for prob in problems:
+            console.print(f"[red]MISMATCH[/red] {prob}")
+        if problems:
+            raise typer.Exit(code=1)
+        console.print("[green]Reproduced: pilot report hashes match.[/green]")
+        return
+    js, md = write_pilot_outputs(result, out)
     console.print(f"[green]Wrote[/green] {md} and {js}")
 
 

@@ -1,0 +1,16 @@
+cff-version: 1.2.0
+message: "If you use logsim in research, please cite it as below."
+title: "logsim: a reproducible discrete-event simulator for reverse-logistics dispatch policies"
+type: software
+authors:
+  - alias: apchow
+repository-code: "https://github.com/apchow/logsim"
+license: AGPL-3.0-or-later
+version: 0.2.0
+date-released: 2026-12-10
+keywords:
+  - reverse logistics
+  - discrete-event simulation
+  - vehicle dispatch
+  - reinforcement learning
+  - operations research

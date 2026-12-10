@@ -17,6 +17,7 @@ from __future__ import annotations
 import hashlib
 import json
 import platform
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -28,6 +29,7 @@ from scipy import stats
 from app.config import AppSettings, compute_config_hash, load_app_settings
 from app.data.normalization import dataset_content_sha256
 from app.data.synthetic import generate_synthetic_dataset
+from app.domain.entities import NetworkDataset, Scenario
 from app.evaluation.statistics import compare_policies_paired
 from app.experiments.registry import resolve_git_commit, resolve_git_dirty, resolve_lock_hash
 from app.experiments.runner import run_single_episode
@@ -103,6 +105,15 @@ def results_sha256(df: pd.DataFrame) -> str:
     return hashlib.sha256(canon.to_csv(index=False).encode("utf-8")).hexdigest()
 
 
+# Policies whose results depend on trained weights; float training differs across CPUs.
+LEARNED_POLICIES = frozenset({"ppo_agent"})
+
+
+def results_sha256_by_policy(df: pd.DataFrame) -> dict[str, str]:
+    """Per-policy results hashes, so a cross-platform PPO difference cannot mask the others."""
+    return {str(pid): results_sha256(grp) for pid, grp in df.groupby("policy_id", sort=True)}
+
+
 def _ppo_weights_sha256(path: Path) -> str:
     """Hash the network weights (the zip container embeds timestamps, so its bytes are not stable)."""
     from stable_baselines3 import PPO
@@ -127,17 +138,7 @@ def _mean_ci(values: np.ndarray) -> tuple[float, float]:
 
 def run_benchmark(cfg: BenchmarkConfig, work_dir: Path, progress: bool = True) -> dict[str, Any]:
     """Execute the full grid and return the JSON-serialisable result bundle."""
-    settings = load_app_settings().model_copy(
-        update={
-            "artifacts_dir": work_dir,
-            "duckdb_path": work_dir / "registry.duckdb",
-            "mlflow_enabled": False,
-        }
-    )
-    ppo_path = work_dir / "models" / "ppo_benchmark.zip"
-    settings = settings.model_copy(
-        update={"rl": settings.rl.model_copy(update={"model_output_path": str(ppo_path)})}
-    )
+    settings, ppo_path = bench_settings(work_dir)
     scenario_map = load_scenarios()
     scenarios = [scenario_map[s] for s in cfg.scenarios]
 
@@ -157,38 +158,15 @@ def run_benchmark(cfg: BenchmarkConfig, work_dir: Path, progress: bool = True) -
         )
         ppo_sha = _ppo_weights_sha256(ppo_path)
 
-    rows: list[dict[str, Any]] = []
     dataset_hashes: dict[int, str] = {}
-    for i, seed in enumerate(cfg.seeds, start=1):
+
+    def dataset_for(seed: int) -> NetworkDataset:
         ds = generate_synthetic_dataset(seed=seed, orders_per_day=cfg.orders_per_day)
         dataset_hashes[seed] = dataset_content_sha256(ds)
-        for scenario in scenarios:
-            for pid in cfg.policies:
-                policy = build_policy(pid, ppo_model_path=ppo_path)
-                run = run_single_episode(
-                    dataset=ds,
-                    scenario=scenario,
-                    policy=policy,
-                    seed=seed,
-                    settings=settings,
-                    experiment_name="benchmark",
-                    registry=None,
-                    persist_events_to_db=False,
-                )
-                rows.append(run.metrics.model_dump(mode="json"))
-        if progress:
-            print(f"  seed {seed} done ({i}/{len(cfg.seeds)})", flush=True)
+        return ds
 
-    df = pd.DataFrame(rows)
-    comparison = compare_policies_paired(df, baseline_policy_id=cfg.baseline)
-
-    summary: list[dict[str, Any]] = []
-    for (scn, pid), grp in df.groupby(["scenario_id", "policy_id"], sort=True):
-        row: dict[str, Any] = {"scenario_id": scn, "policy_id": pid, "n_seeds": int(len(grp))}
-        for m in TABLE_METRICS:
-            mean, half = _mean_ci(grp[m].astype(float).to_numpy())
-            row[m] = {"mean": mean, "ci95_half_width": half}
-        summary.append(row)
+    df = run_grid(cfg.seeds, scenarios, cfg.policies, dataset_for, settings, ppo_path, progress)
+    summary, comparison = summarize(df, cfg.baseline)
 
     payload = _config_payload(cfg, settings)
     return {
@@ -204,10 +182,76 @@ def run_benchmark(cfg: BenchmarkConfig, work_dir: Path, progress: bool = True) -
             "ppo_weights_sha256": ppo_sha,
         },
         "results_sha256": results_sha256(df),
+        "results_sha256_by_policy": results_sha256_by_policy(df),
         "n_runs": len(df),
         "summary": summary,
-        "comparison": json.loads(comparison.to_json(orient="records")) if not comparison.empty else [],
+        "comparison": comparison,
     }
+
+
+def bench_settings(work_dir: Path) -> tuple[AppSettings, Path]:
+    """Settings for an isolated grid run: no MLflow, scratch registry, PPO weights under work_dir."""
+    settings = load_app_settings().model_copy(
+        update={
+            "artifacts_dir": work_dir,
+            "duckdb_path": work_dir / "registry.duckdb",
+            "mlflow_enabled": False,
+        }
+    )
+    ppo_path = work_dir / "models" / "ppo_benchmark.zip"
+    settings = settings.model_copy(
+        update={"rl": settings.rl.model_copy(update={"model_output_path": str(ppo_path)})}
+    )
+    return settings, ppo_path
+
+
+def run_grid(
+    seeds: tuple[int, ...],
+    scenarios: list[Scenario],
+    policies: tuple[str, ...],
+    dataset_for: Callable[[int], NetworkDataset],
+    settings: AppSettings,
+    ppo_path: Path,
+    progress: bool = True,
+) -> pd.DataFrame:
+    """Run every (seed, scenario, policy) episode; one KPI row per run.
+
+    For a given seed every policy sees the same dataset and simulator RNG stream (paired design).
+    """
+    rows: list[dict[str, Any]] = []
+    for i, seed in enumerate(seeds, start=1):
+        ds = dataset_for(seed)
+        for scenario in scenarios:
+            for pid in policies:
+                policy = build_policy(pid, ppo_model_path=ppo_path)
+                run = run_single_episode(
+                    dataset=ds,
+                    scenario=scenario,
+                    policy=policy,
+                    seed=seed,
+                    settings=settings,
+                    experiment_name="benchmark",
+                    registry=None,
+                    persist_events_to_db=False,
+                )
+                rows.append(run.metrics.model_dump(mode="json"))
+        if progress:
+            print(f"  seed {seed} done ({i}/{len(seeds)})", flush=True)
+    return pd.DataFrame(rows)
+
+
+def summarize(df: pd.DataFrame, baseline: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Per (scenario, policy) means with 95 % CIs, and paired Holm-adjusted comparisons vs baseline."""
+    comparison = compare_policies_paired(df, baseline_policy_id=baseline)
+    summary: list[dict[str, Any]] = []
+    for (scn, pid), grp in df.groupby(["scenario_id", "policy_id"], sort=True):
+        row: dict[str, Any] = {"scenario_id": scn, "policy_id": pid, "n_seeds": int(len(grp))}
+        for m in TABLE_METRICS:
+            mean, half = _mean_ci(grp[m].astype(float).to_numpy())
+            row[m] = {"mean": mean, "ci95_half_width": half}
+        summary.append(row)
+    comp = json.loads(comparison.to_json(orient="records")) if not comparison.empty else []
+    return summary, comp
 
 
 def _pm(cell: dict[str, float], digits: int = 0, pct: bool = False) -> str:
@@ -248,10 +292,56 @@ def _headlines(result: dict[str, Any]) -> list[str]:
     return out
 
 
+def scenario_tables(result: dict[str, Any], scenario_ids: list[str], baseline: str) -> list[str]:
+    """Markdown tables, one per scenario: KPIs with CIs and paired uplift vs the baseline."""
+    comp = pd.DataFrame(result["comparison"])
+    lines: list[str] = []
+    for scn in scenario_ids:
+        lines += [
+            f"## {scn}",
+            "",
+            "| policy | total cost | on-time rate | fill rate | violations | empty km | "
+            "cost reduction vs baseline [95 % CI] (Holm p) | on-time gain vs baseline [95 % CI] (Holm p) |",
+            "|---|---:|---:|---:|---:|---:|---:|---:|",
+        ]
+        for row in [r for r in result["summary"] if r["scenario_id"] == scn]:
+            pid = row["policy_id"]
+            cells = [
+                f"`{pid}`",
+                _pm(row["total_cost"]),
+                _pm(row["on_time_delivery_rate"], pct=True),
+                _pm(row["fill_rate"], pct=True),
+                _pm(row["constraint_violations"], 1),
+                _pm(row["empty_miles_km"]),
+            ]
+            for metric in ("total_cost", "on_time_delivery_rate"):
+                if pid == baseline or comp.empty:
+                    cells.append("—")
+                    continue
+                m = comp[(comp.scenario_id == scn) & (comp.policy_id == pid) & (comp.metric == metric)]
+                if m.empty:
+                    cells.append("n/a")
+                    continue
+                r = m.iloc[0]
+                base = abs(float(r["baseline_mean"])) or 1.0
+                if metric == "on_time_delivery_rate":
+                    cells.append(
+                        f"{100 * r['uplift_abs']:+.1f} pp [{100 * r['ci_95_low']:+.1f}, {100 * r['ci_95_high']:+.1f}] "
+                        f"({_p(float(r['p_value_holm']))})"
+                    )
+                else:
+                    cells.append(
+                        f"{100 * r['uplift_abs'] / base:+.1f}% [{100 * r['ci_95_low'] / base:+.1f}, "
+                        f"{100 * r['ci_95_high'] / base:+.1f}] ({_p(float(r['p_value_holm']))})"
+                    )
+            lines.append("| " + " | ".join(cells) + " |")
+        lines.append("")
+    return lines
+
+
 def render_markdown(result: dict[str, Any]) -> str:
     cfg = result["config"]["benchmark"]
     prov = result["provenance"]
-    comp = pd.DataFrame(result["comparison"])
     seeds = cfg["seeds"]
     lines = [
         "# Benchmark: nine policies, paired seeds, 95 % confidence intervals",
@@ -294,46 +384,7 @@ def render_markdown(result: dict[str, Any]) -> str:
         "- Not shown: results for any other seeds, real data, or routing providers other than the planar default.",
         "",
     ]
-    for scn in cfg["scenarios"]:
-        lines += [
-            f"## {scn}",
-            "",
-            "| policy | total cost | on-time rate | fill rate | violations | empty km | "
-            "cost reduction vs baseline [95 % CI] (Holm p) | on-time gain vs baseline [95 % CI] (Holm p) |",
-            "|---|---:|---:|---:|---:|---:|---:|---:|",
-        ]
-        for row in [r for r in result["summary"] if r["scenario_id"] == scn]:
-            pid = row["policy_id"]
-            cells = [
-                f"`{pid}`",
-                _pm(row["total_cost"]),
-                _pm(row["on_time_delivery_rate"], pct=True),
-                _pm(row["fill_rate"], pct=True),
-                _pm(row["constraint_violations"], 1),
-                _pm(row["empty_miles_km"]),
-            ]
-            for metric in ("total_cost", "on_time_delivery_rate"):
-                if pid == cfg["baseline"] or comp.empty:
-                    cells.append("—")
-                    continue
-                m = comp[(comp.scenario_id == scn) & (comp.policy_id == pid) & (comp.metric == metric)]
-                if m.empty:
-                    cells.append("n/a")
-                    continue
-                r = m.iloc[0]
-                base = abs(float(r["baseline_mean"])) or 1.0
-                if metric == "on_time_delivery_rate":
-                    cells.append(
-                        f"{100 * r['uplift_abs']:+.1f} pp [{100 * r['ci_95_low']:+.1f}, {100 * r['ci_95_high']:+.1f}] "
-                        f"({_p(float(r['p_value_holm']))})"
-                    )
-                else:
-                    cells.append(
-                        f"{100 * r['uplift_abs'] / base:+.1f}% [{100 * r['ci_95_low'] / base:+.1f}, "
-                        f"{100 * r['ci_95_high'] / base:+.1f}] ({_p(float(r['p_value_holm']))})"
-                    )
-            lines.append("| " + " | ".join(cells) + " |")
-        lines.append("")
+    lines += scenario_tables(result, cfg["scenarios"], cfg["baseline"])
     return "\n".join(lines)
 
 
@@ -346,16 +397,38 @@ def write_outputs(result: dict[str, Any], out_dir: Path) -> tuple[Path, Path]:
     return js, md
 
 
-def verify_against(result: dict[str, Any], committed_json: Path) -> list[str]:
-    """Return a list of human-readable differences (empty = reproduced exactly)."""
+def verify_against(result: dict[str, Any], committed_json: Path) -> tuple[list[str], list[str]]:
+    """Compare a regenerated run with the committed one.
+
+    Returns ``(problems, notes)``. Problems fail verification: config, datasets or any
+    deterministic policy differ. Notes are expected cross-platform differences: PPO
+    training is float-nondeterministic across CPUs, so when its weights differ the
+    ``ppo_agent`` rows (and therefore the all-policy hash) may differ too.
+    """
     committed = json.loads(committed_json.read_text(encoding="utf-8"))
-    problems = []
-    for key in ("config_hash", "results_sha256"):
-        if committed.get(key) != result.get(key):
-            problems.append(f"{key}: committed {committed.get(key)} != regenerated {result.get(key)}")
-    if committed["provenance"].get("ppo_weights_sha256") != result["provenance"]["ppo_weights_sha256"]:
-        problems.append("PPO weights differ (training is only bit-reproducible on the same platform and lock file)")
+    problems: list[str] = []
+    notes: list[str] = []
+    if committed.get("config_hash") != result.get("config_hash"):
+        problems.append(f"config_hash: committed {committed.get('config_hash')} != regenerated {result.get('config_hash')}")
     if committed["provenance"].get("dataset_content_sha256") != result["provenance"]["dataset_content_sha256"]:
         problems.append("dataset content hashes differ")
-    return problems
-
+    weights_same = committed["provenance"].get("ppo_weights_sha256") == result["provenance"]["ppo_weights_sha256"]
+    if not weights_same:
+        notes.append("PPO weights differ (training is only bit-reproducible on the same CPU, platform and lock file)")
+    old = committed.get("results_sha256_by_policy") or {}
+    new = result.get("results_sha256_by_policy") or {}
+    if not old:
+        problems.append("committed benchmark.json has no per-policy hashes; regenerate it")
+    for pid in sorted(set(old) | set(new)):
+        if old.get(pid) == new.get(pid):
+            continue
+        msg = f"results for {pid}: committed {old.get(pid)} != regenerated {new.get(pid)}"
+        if pid in LEARNED_POLICIES and not weights_same:
+            notes.append(msg + " (follows from the PPO weight difference)")
+        else:
+            problems.append(msg)
+    if committed.get("results_sha256") != result.get("results_sha256") and weights_same:
+        problems.append(
+            f"results_sha256: committed {committed.get('results_sha256')} != regenerated {result.get('results_sha256')}"
+        )
+    return problems, notes
