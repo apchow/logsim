@@ -427,6 +427,7 @@ def evaluate(
     from app.data.bundle import BundleError, load_bundle
     from app.experiments.evaluate import (
         DEFAULT_EVAL_POLICIES,
+        HISTORY_REPLAY,
         Economics,
         EvaluateConfig,
         impact_projection,
@@ -456,10 +457,19 @@ def evaluate(
     )
     for d in report.defaults:
         console.print(f"[yellow]default[/yellow] {d}")
+    chosen = tuple(p.strip() for p in policies.split(",")) if policies else DEFAULT_EVAL_POLICIES
+    if report.dispatch_log and not policies:
+        chosen = (HISTORY_REPLAY, *chosen)
+    baseline = HISTORY_REPLAY if HISTORY_REPLAY in chosen else "current_replay"
+    if report.dispatch_log:
+        console.print(
+            f"Dispatch log: {len(report.dispatch_log)} recorded decisions; baseline is {baseline}"
+        )
     cfg = EvaluateConfig(
         seeds=tuple(range(first_seed, first_seed + n_seeds)),
         scenarios=tuple(s.strip() for s in scenarios.split(",") if s.strip()),
-        policies=tuple(p.strip() for p in policies.split(",")) if policies else DEFAULT_EVAL_POLICIES,
+        policies=chosen,
+        baseline=baseline,
         horizon_minutes=horizon_minutes,
     )
     if work_dir.exists():

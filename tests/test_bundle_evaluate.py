@@ -232,3 +232,113 @@ def test_bundle_json_must_be_an_object(tmp_path: Path) -> None:
     (src / "bundle.json").write_text("not json")
     with pytest.raises(BundleError, match="not valid JSON"):
         load_bundle(src)
+
+
+# ---- dispatch_log: replay of the company's own decisions -------------------------------------------
+
+
+def _record_fifo_log(scenario_id: str, seed: int, tmp: Path) -> tuple[dict, object, object]:
+    """Run fifo_edf and record its dispatches as a company log would (original orders only)."""
+    from app.domain.dispatch_log import OVERFLOW, LoggedDispatch
+    from app.experiments.benchmark import bench_settings
+    from app.experiments.runner import run_single_episode
+    from app.policies.registry import build_policy
+
+    ds, _ = load_bundle(EXAMPLE)
+    settings, _ = bench_settings(tmp)
+    settings = settings.model_copy(update={"simulation": settings.simulation.model_copy(update={"horizon_minutes": 2880.0})})
+    sc = adapt_scenarios((scenario_id,), ds, 2880.0).scenarios[0]
+    inner = build_policy("fifo_edf")
+    log: dict = {}
+
+    class Recorder(type(inner)):  # type: ignore[misc]
+        def select_action(self, obs, info):  # type: ignore[no-untyped-def]
+            a = super().select_action(obs, info)
+            ctx, vids = info["context"], info["vehicle_ids"]
+            for slot, code in enumerate(a):
+                if code and slot < len(ctx.visible_orders) and "-AUG" not in ctx.visible_orders[slot].order_id:
+                    o = ctx.visible_orders[slot]
+                    vid = OVERFLOW if code == len(vids) + 1 else vids[code - 1]
+                    log[o.order_id] = LoggedDispatch(vid, ctx.timestamp_minute, ctx.timestamp_minute - o.created_minute)
+            return a
+
+    metrics = run_single_episode(dataset=ds, scenario=sc, policy=Recorder(), seed=seed, settings=settings,
+                                 experiment_name="t", registry=None, persist_events_to_db=False).metrics
+    return log, metrics, (ds, sc, settings)
+
+
+def test_history_replay_reproduces_a_recorded_run_exactly(tmp_path: Path) -> None:
+    from app.experiments.runner import run_single_episode
+    from app.policies.rules.history import HistoryReplayPolicy
+
+    log, recorded, (ds, sc, settings) = _record_fifo_log("baseline_normal", 3, tmp_path)
+    pol = HistoryReplayPolicy(log, settings.simulation.decision_interval_minutes)
+    replayed = run_single_episode(dataset=ds, scenario=sc, policy=pol, seed=3, settings=settings,
+                                  experiment_name="t", registry=None, persist_events_to_db=False).metrics
+    for k in ("on_time_orders", "completed_orders", "total_cost", "constraint_violations"):
+        assert getattr(replayed, k) == getattr(recorded, k), k
+    f = pol.fidelity()
+    assert f["logged"] == len(log) == f["replayed_on_time"] and f["not_replayed"] == 0
+
+
+def test_history_replay_handles_scenario_added_orders(tmp_path: Path) -> None:
+    from app.experiments.runner import run_single_episode
+    from app.policies.rules.history import HistoryReplayPolicy
+
+    log, recorded, (ds, sc, settings) = _record_fifo_log("peak_surge_breakdown", 3, tmp_path)
+    pol = HistoryReplayPolicy(log, settings.simulation.decision_interval_minutes)
+    replayed = run_single_episode(dataset=ds, scenario=sc, policy=pol, seed=3, settings=settings,
+                                  experiment_name="t", registry=None, persist_events_to_db=False).metrics
+    f = pol.fidelity()
+    assert f["derived"] > 0 and f["derived_dispatched"] >= f["derived"] - 2  # extra surge orders get served
+    assert replayed.completed_orders >= recorded.completed_orders - 2
+    assert replayed.constraint_violations == 0
+
+
+def _write_log(bundle: Path, log: dict) -> None:
+    rows = [{"order_id": k, "vehicle_id": v.vehicle_id, "dispatch_minute": v.minute} for k, v in sorted(log.items())]
+    pd.DataFrame(rows).to_csv(bundle / "dispatch_log.csv", index=False)
+
+
+def test_evaluate_uses_dispatch_log_as_baseline(tmp_path: Path) -> None:
+    log, _, _ = _record_fifo_log("baseline_normal", 1, tmp_path / "rec")
+    src = _copy_example(tmp_path)
+    _write_log(src, log)
+    ds, rep = load_bundle(src)
+    assert "dispatch_log" in rep.tables_loaded and len(rep.dispatch_log) == len(log)
+    cfg = EvaluateConfig(seeds=(1, 2), scenarios=("baseline_normal",),
+                         policies=("history_replay", "current_replay", "fifo_edf"), baseline="history_replay")
+    res = run_evaluation(ds, rep, cfg, tmp_path / "w", progress=False)
+    assert res["config"]["dispatch_log_sha256"] == rep.dispatch_log_sha256()
+    f = res["replay_fidelity"]["baseline_normal"]
+    assert f["logged"] == 2 * len(log) and f["not_replayed"] == 0
+    rows = {r["policy_id"]: r for r in res["summary"]}
+    # the log is fifo_edf's own run on seed 1, so the replay matches fifo_edf closely
+    assert abs(rows["history_replay"]["on_time_delivery_rate"]["mean"] - rows["fifo_edf"]["on_time_delivery_rate"]["mean"]) < 0.1
+    from app.experiments.evaluate import render_pilot_markdown
+
+    md = render_pilot_markdown(res)
+    assert "replays your own dispatch log" in md and "Replay fidelity, baseline_normal" in md
+    # without a log the policy is refused
+    _, rep0 = load_bundle(EXAMPLE)
+    with pytest.raises(ValueError, match="needs a dispatch_log"):
+        run_evaluation(ds, rep0, cfg, tmp_path / "w2", progress=False)
+
+
+@pytest.mark.parametrize("rows, msg", [
+    ([{"order_id": "nope", "vehicle_id": "overflow", "dispatch_minute": 10}], "not in orders"),
+    ([{"order_id": "FIRST", "vehicle_id": "TRUCK-X", "dispatch_minute": 10}], "not in vehicles"),
+    ([{"order_id": "FIRST", "vehicle_id": "overflow", "dispatch_minute": 2000}] * 2, "dispatched twice"),
+    ([{"order_id": "FIRST", "vehicle_id": "overflow", "dispatch_minute": -5}], "before it was created"),
+    ([{"order_id": "FIRST", "vehicle_id": "overflow", "dispatched_at": "2026-01-01T10:00:00Z"}], "created_at timestamps"),
+    ([{"order_id": "FIRST", "vehicle_id": "overflow", "when": 3}], "unknown column"),
+])
+def test_dispatch_log_validated(tmp_path: Path, rows: list, msg: str) -> None:
+    src = _copy_example(tmp_path)
+    first = pd.read_csv(src / "orders.csv", dtype=str)["order_id"].iloc[0]
+    for r in rows:
+        if r["order_id"] == "FIRST":
+            r["order_id"] = first
+    pd.DataFrame(rows).to_csv(src / "dispatch_log.csv", index=False)
+    with pytest.raises(BundleError, match=msg):
+        load_bundle(src)

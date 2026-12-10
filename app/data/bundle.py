@@ -28,8 +28,9 @@ import pandas as pd
 from pydantic import BaseModel, ValidationError
 
 from app.data.ingestion import read_tabular_rows_strict
-from app.data.normalization import dataset_content_sha256, normalize_orders_frame
+from app.data.normalization import _to_utc_datetime, dataset_content_sha256, normalize_orders_frame
 from app.data.validation import validate_raw_order_rows
+from app.domain.dispatch_log import OVERFLOW, LoggedDispatch
 from app.domain.entities import (
     SKU,
     Driver,
@@ -44,6 +45,7 @@ from app.domain.entities import (
 from app.domain.enums import LocationType
 
 REQUIRED_TABLES = ("locations", "vehicles", "skus", "orders")
+DISPATCH_LOG_COLUMNS = {"order_id", "vehicle_id", "dispatch_minute", "dispatched_at"}
 OPTIONAL_TABLES = ("lanes", "drivers", "calendars", "inventory")
 
 # Order columns accepted in addition to the Order model's own fields (timestamps instead of minutes).
@@ -98,6 +100,14 @@ class BundleReport:
     order_span_minutes: float = 0.0
     synthetic: bool = False
     cost_rates: dict[str, float] = field(default_factory=dict)
+    # order_id -> what the company actually did; empty when no dispatch_log table was given
+    dispatch_log: dict[str, LoggedDispatch] = field(default_factory=dict)
+
+    def dispatch_log_sha256(self) -> str | None:
+        if not self.dispatch_log:
+            return None
+        rows = sorted((k, v.vehicle_id, round(v.minute, 4)) for k, v in self.dispatch_log.items())
+        return hashlib.sha256(json.dumps(rows).encode("utf-8")).hexdigest()
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -184,6 +194,61 @@ def _parse_orders(path: Path) -> list[Order]:
             first = exc.errors()[0]
             raise BundleError(f"{path.name} row {i} [{first['loc'][0]}]: {first['msg']}") from exc
     return orders
+
+
+def _orders_time_anchor(path: Path) -> datetime | None:
+    """The instant minute 0 stands for when orders were given as timestamps (earliest created_at)."""
+    df = read_tabular_rows_strict(path)
+    if "created_minute" in df.columns or "created_at" not in df.columns:
+        return None
+    return min(_to_utc_datetime(v) for v in df["created_at"] if _clean(v) is not None)
+
+
+def _parse_dispatch_log(
+    path: Path, orders: list[Order], vehicles: list[Vehicle], anchor: datetime | None
+) -> dict[str, LoggedDispatch]:
+    rows = _read_rows(path)
+    if not rows:
+        raise BundleError(f"{path.name}: no rows")
+    cols = set(rows[0])
+    unknown = sorted(cols - DISPATCH_LOG_COLUMNS)
+    if unknown:
+        raise BundleError(f"{path.name}: unknown column(s) {unknown}. Allowed: {sorted(DISPATCH_LOG_COLUMNS)}")
+    if not {"order_id", "vehicle_id"} <= cols or not cols & {"dispatch_minute", "dispatched_at"}:
+        raise BundleError(f"{path.name}: needs order_id, vehicle_id and dispatch_minute or dispatched_at")
+    by_order = {o.order_id: o for o in orders}
+    vids = {v.vehicle_id for v in vehicles}
+    out: dict[str, LoggedDispatch] = {}
+    for i, row in enumerate(rows, start=2):
+        oid, vid = row.get("order_id"), row.get("vehicle_id")
+        oid = None if oid is None else str(oid)
+        vid = None if vid is None else str(vid)
+        if oid not in by_order:
+            raise BundleError(f"{path.name} row {i}: order_id {oid!r} not in orders")
+        if oid in out:
+            raise BundleError(f"{path.name} row {i}: order {oid} dispatched twice (one row per order)")
+        if vid != OVERFLOW and vid not in vids:
+            raise BundleError(f"{path.name} row {i}: vehicle_id {vid!r} not in vehicles (or use 'overflow')")
+        try:
+            if row.get("dispatch_minute") is not None:
+                minute = float(row["dispatch_minute"])
+            elif row.get("dispatched_at") is not None:
+                if anchor is None:
+                    raise BundleError(
+                        f"{path.name} row {i}: dispatched_at needs orders given as created_at timestamps; "
+                        "use dispatch_minute with minute-based orders"
+                    )
+                minute = (_to_utc_datetime(row["dispatched_at"]) - anchor).total_seconds() / 60.0
+            else:
+                raise BundleError(f"{path.name} row {i}: no dispatch time")
+        except (TypeError, ValueError) as exc:
+            raise BundleError(f"{path.name} row {i}: bad dispatch time ({exc})") from exc
+        if not math.isfinite(minute) or minute < by_order[oid].created_minute - 1e-6:
+            raise BundleError(f"{path.name} row {i}: order {oid} dispatched before it was created")
+        out[oid] = LoggedDispatch(
+            vehicle_id=vid, minute=round(minute, 4), delay=round(minute - by_order[oid].created_minute, 4)
+        )
+    return out
 
 
 def _default_calendars() -> list[ResourceCalendar]:
@@ -312,6 +377,10 @@ def load_bundle(bundle_dir: str | Path, dataset_id: str | None = None) -> tuple[
             raise BundleError("bundle.json: must be a JSON object")
     synthetic = bool(manifest.get("synthetic", False))
     cost_rates = parse_cost_rates(manifest.get("cost_rates"))
+    dispatch_log: dict[str, LoggedDispatch] = {}
+    if (p := _find_table(src, "dispatch_log")) is not None:
+        dispatch_log = _parse_dispatch_log(p, orders, vehicles, _orders_time_anchor(path("orders")))
+        loaded.append("dispatch_log")
     if not cost_rates:
         defaults.append(
             "cost rates: not provided in bundle.json, so the simulator's assumed rates are used "
@@ -355,6 +424,7 @@ def load_bundle(bundle_dir: str | Path, dataset_id: str | None = None) -> tuple[
         order_span_minutes=max(o.promise_window_end_minute for o in orders),
         synthetic=synthetic,
         cost_rates=cost_rates,
+        dispatch_log=dispatch_log,
     )
     return dataset, report
 

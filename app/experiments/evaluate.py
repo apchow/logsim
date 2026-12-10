@@ -32,11 +32,14 @@ from app.experiments.benchmark import (
 from app.experiments.registry import resolve_git_commit, resolve_git_dirty, resolve_lock_hash
 from app.experiments.scenarios import load_scenarios
 from app.policies.registry import available_policy_ids
+from app.policies.rules.history import HistoryReplayPolicy
 
 DEFAULT_EVAL_SCENARIOS = ("baseline_normal", "peak_surge_breakdown", "storm_tight_sla")
 DEFAULT_EVAL_SEEDS = 10
 # Learned policies need training on the company's data first; that is a pilot step, not a default.
 DEFAULT_EVAL_POLICIES = tuple(p for p in available_policy_ids() if p != "ppo_agent")
+# Replay of the company's own dispatch_log; available only when the bundle has one.
+HISTORY_REPLAY = HistoryReplayPolicy.policy_id
 
 _VEHICLE_TARGETED = {OverlayType.VEHICLE_BREAKDOWN}
 _HUB_TARGETED = {OverlayType.WAREHOUSE_CAPACITY_REDUCTION}
@@ -108,7 +111,10 @@ def run_evaluation(
     work_dir: Path,
     progress: bool = True,
 ) -> dict[str, Any]:
-    unknown = sorted(set(cfg.policies) - set(available_policy_ids()))
+    log = report.dispatch_log
+    if HISTORY_REPLAY in cfg.policies and not log:
+        raise ValueError(f"{HISTORY_REPLAY} needs a dispatch_log table in the bundle")
+    unknown = sorted(set(cfg.policies) - set(available_policy_ids()) - {HISTORY_REPLAY})
     if unknown:
         raise ValueError(f"Unknown policies {unknown}")
     if cfg.baseline not in cfg.policies:
@@ -119,7 +125,23 @@ def run_evaluation(
     settings = settings.model_copy(
         update={"simulation": settings.simulation.model_copy(update={"horizon_minutes": horizon, **report.cost_rates})}
     )
-    df = run_grid(cfg.seeds, adapted.scenarios, cfg.policies, lambda _seed: dataset, settings, ppo_path, progress)
+    replays: list[tuple[str, HistoryReplayPolicy]] = []
+
+    def factory(pid: str, scenario_id: str) -> HistoryReplayPolicy | None:
+        if pid != HISTORY_REPLAY:
+            return None
+        pol = HistoryReplayPolicy(log, settings.simulation.decision_interval_minutes)
+        replays.append((scenario_id, pol))
+        return pol
+
+    df = run_grid(
+        cfg.seeds, adapted.scenarios, cfg.policies, lambda _seed: dataset, settings, ppo_path, progress, factory
+    )
+    fidelity: dict[str, dict[str, int]] = {}
+    for scn, pol in replays:
+        agg = fidelity.setdefault(scn, {})
+        for k, v in pol.fidelity().items():
+            agg[k] = agg.get(k, 0) + v
     summary, comparison = summarize(df, cfg.baseline)
     payload = {
         "evaluate": {
@@ -130,6 +152,7 @@ def run_evaluation(
             "horizon_minutes": horizon,
         },
         "dataset_sha256": report.dataset_sha256,
+        **({"dispatch_log_sha256": report.dispatch_log_sha256()} if log else {}),
         "simulation": settings.simulation.model_dump(mode="json"),
         "scenario_definitions": {s.scenario_id: s.model_dump(mode="json") for s in adapted.scenarios},
     }
@@ -150,6 +173,7 @@ def run_evaluation(
         "n_runs": len(df),
         "summary": summary,
         "comparison": comparison,
+        **({"replay_fidelity": fidelity} if fidelity else {}),
     }
 
 
@@ -369,6 +393,35 @@ def render_impact(result: dict[str, Any]) -> list[str]:
     return lines
 
 
+def _baseline_lines(result: dict[str, Any]) -> list[str]:
+    base = result["config"]["evaluate"]["baseline"]
+    if base != HISTORY_REPLAY:
+        return [
+            f"- **The baseline `{base}` stands in for your current dispatch rule** (static sweeps at 10:00 and "
+            "16:00). Add a `dispatch_log` table to the bundle and the baseline becomes a replay of your own "
+            "recorded decisions (`history_replay`).",
+        ]
+    lines = [
+        "- **The baseline `history_replay` replays your own dispatch log**: each order goes to the vehicle you "
+        "used, at the time you dispatched it. When the simulated vehicle can't legally take it at that time, "
+        "the order waits for the next decision. Orders missing from the log are never dispatched by it.",
+    ]
+    for scn, f in sorted((result.get("replay_fidelity") or {}).items()):
+        total = max(1, f["logged"])
+        lines.append(
+            f"- Replay fidelity, {scn} (all seeds): {100 * f['replayed_on_time'] / total:.1f} % of logged dispatches "
+            f"reproduced within one decision interval, {100 * f['replayed_late'] / total:.1f} % later, "
+            f"{100 * f['not_replayed'] / total:.1f} % not at all"
+            + (
+                f"; {f['derived']} extra scenario orders were handled like the logged order they copy"
+                if f.get("derived") else ""
+            )
+            + ". Low fidelity means the simulation differs from your operation, so calibrate before trusting "
+            "the comparison."
+        )
+    return lines
+
+
 def render_pilot_markdown(result: dict[str, Any]) -> str:
     cfg = result["config"]["evaluate"]
     bundle = result["bundle"]
@@ -402,8 +455,7 @@ def render_pilot_markdown(result: dict[str, Any]) -> str:
         *render_impact(result),
         "## Assumptions you should check",
         "",
-        f"- **The baseline `{cfg['baseline']}` stands in for your current dispatch rule** (static sweeps at 10:00 and "
-        "16:00). If your rule differs, a pilot replaces it with a faithful replay of your own decisions.",
+        *_baseline_lines(result),
         "- Costs are in your data's cost units"
         + (
             f"; the impact section converts them at {result['impact']['economics']['currency_per_cost_unit']:g} "

@@ -2180,7 +2180,7 @@
   },
   "n_runs": 120,
   "provenance": {
-    "git_commit": "b5974f8",
+    "git_commit": "3dad721",
     "git_dirty": true,
     "numpy": "2.5.5",
     "python": "3.12.13",
