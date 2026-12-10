@@ -189,6 +189,7 @@ class ReverseLogisticsSimulator:
         self.lane_base_minutes: dict[tuple[str, str], float] = {
             k: v.base_transit_minutes for k, v in self.lanes.items()
         }
+        self.routing_source = "dataset_lanes"
         self.routing_provider, self.route_matrix_sha256 = self._init_routing_matrix(
             routing_provider=routing_provider,
             routing_profile=routing_profile,
@@ -279,6 +280,10 @@ class ReverseLogisticsSimulator:
             dist_map, dur_map = active_matrix.to_lane_maps()
             self.lane_distances.update(dist_map)
             self.lane_base_minutes.update(dur_map)
+            # `routing_provider` is the *requested* provider; record what actually produced the
+            # numbers (e.g. "osrm_fallback" = planar approximation because no live server was used).
+            meta = active_matrix.raw_metadata
+            self.routing_source = str(meta.get("adapter") or meta.get("source") or "unknown")
             return routing_provider or active_matrix.provider, active_matrix.matrix_sha256
 
         loc_ids = sorted(self.locations.keys())

@@ -1,6 +1,6 @@
 # Logistics Backtester
 
-Production-ready MVP platform for backtesting AI, optimization, and rule-based operational policies on discrete-event **reverse logistics** simulations (return pickup dispatching & hub triage).
+Research prototype for backtesting AI, optimization, and rule-based operational policies on discrete-event **reverse logistics** simulations (return pickup dispatching & hub triage).
 
 ## Capabilities
 
@@ -19,11 +19,18 @@ Production-ready MVP platform for backtesting AI, optimization, and rule-based o
 uv sync --extra dev
 uv run logisticsbt ingest --synthetic --seed 42
 uv run logisticsbt validate --dataset data/synthetic/default
-uv run logisticsbt route-matrix --provider osrm
+uv run logisticsbt route-matrix --provider planar
 uv run logisticsbt train --timesteps 15000
-uv run logisticsbt backtest --routing-provider osrm
+uv run logisticsbt backtest
 uv run logisticsbt report
 ```
+
+Notes (verified by running every command above on a fresh checkout):
+
+- `uv sync` pulls the CPU `torch` wheel from `download.pytorch.org` / `download-r2.pytorch.org`; a network allow-list must permit those hosts. `train` takes ~75 s and `backtest` ~35 s on 4 cores.
+- `--provider osrm` / `graphhopper` **without `--base-url` do not query a routing server**: they return the deterministic planar approximation (the CLI prints `Source=osrm_fallback`). Pass `--base-url http://your-osrm:5000` for real road data. Run records keep both `routing_provider` (requested) and `routing_source` (what actually produced the numbers).
+- `backtest` defaults to 7 policies. The 9 registered policies are `do_nothing`, `current_replay`, `fifo_edf`, `nearest_resource`, `fixed_batch`, `greedy_cost`, `ortools_optimizer`, `ml_risk_scorer`, `ppo_agent`; pass `--policies` to run others.
+- `ingest` rewrites `data/synthetic/default/dataset_snapshot.json` (its `generated_at` timestamp changes on every run).
 
 Launch UI, API, and MCP Server:
 
@@ -42,6 +49,6 @@ Copy `.env.example` to `.env` (never commit `.env`; it is gitignored) and config
 GEMINI_API_KEY=your-api-key-here
 ```
 
-When set, clicking **Analyze Results with Gemini API** in the Gradio dashboard or calling `POST /analyze` invokes `gemini-4-hydrogen` via `google-genai` under an 8s timeout, automatically falling back to deterministic quantitative KPI narration when offline or unconfigured.
+When set, clicking **Analyze Results with Gemini API** in the Gradio dashboard or calling `POST /analyze` calls the Gemini model named by `GEMINI_MODEL` (default `gemini-2.5-flash`; model IDs are retired over time, so check the [current list](https://ai.google.dev/gemini-api/docs/models)) via `google-genai` under an 8s timeout, automatically falling back to deterministic quantitative KPI narration when offline or unconfigured.
 
 See [docs/architecture.md](docs/architecture.md), [docs/data-contract.md](docs/data-contract.md), [docs/schema.sql](docs/schema.sql), [docs/api.md](docs/api.md), and [docs/demo_walkthrough.md](docs/demo_walkthrough.md).

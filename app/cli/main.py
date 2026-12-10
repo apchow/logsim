@@ -479,6 +479,13 @@ def route_matrix_cmd(
         f"Provider={matrix.provider} | Profile={matrix.profile} | "
         f"CacheHit={matrix.cache_hit} | SHA256={matrix.matrix_sha256}"
     )
+    source = str(matrix.raw_metadata.get("adapter") or matrix.raw_metadata.get("source") or "unknown")
+    console.print(f"Source={source}")
+    if "fallback" in source:
+        console.print(
+            "[yellow]No live routing server was used: values are the deterministic planar "
+            "approximation. Pass --base-url to query a real OSRM/GraphHopper instance.[/yellow]"
+        )
 
 
 if __name__ == "__main__":
