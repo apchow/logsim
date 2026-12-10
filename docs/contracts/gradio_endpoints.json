@@ -1,0 +1,54 @@
+{
+  "/_ask_ai_analyst": [
+    "experiment_name",
+    "baseline_policy",
+    "question"
+  ],
+  "/_check_api_health_and_route_matrix": [
+    "routing_provider"
+  ],
+  "/_generate_exports_on_demand": [
+    "experiment_name",
+    "baseline_policy"
+  ],
+  "/_inspect_run": [
+    "experiment_name",
+    "run_id"
+  ],
+  "/_inspect_run_1": [
+    "experiment_name",
+    "run_id"
+  ],
+  "/_inspect_run_2": [
+    "experiment_name",
+    "run_id"
+  ],
+  "/_load_experiment_view": [
+    "experiment_name",
+    "baseline_policy"
+  ],
+  "/_load_experiment_view_1": [
+    "experiment_name",
+    "baseline_policy"
+  ],
+  "/_load_experiment_view_2": [
+    "experiment_name",
+    "baseline_policy"
+  ],
+  "/_load_experiment_view_3": [
+    "experiment_name",
+    "baseline_policy"
+  ],
+  "/_run_interactive_backtest": [
+    "exp_name",
+    "policies",
+    "scenarios",
+    "seeds_text",
+    "baseline_id",
+    "routing_provider"
+  ],
+  "/lambda": [
+    "e",
+    "b"
+  ]
+}
