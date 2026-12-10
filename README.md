@@ -19,6 +19,7 @@ Research prototype for backtesting AI, optimization, and rule-based operational 
 uv sync --extra dev
 uv run logisticsbt ingest --synthetic --seed 42
 uv run logisticsbt validate --dataset data/synthetic/default
+uv run logisticsbt verify-data                # regenerate from seed, compare to data/expected_hashes.json
 uv run logisticsbt route-matrix --provider planar
 uv run logisticsbt train --timesteps 15000
 uv run logisticsbt backtest
@@ -30,7 +31,7 @@ Notes (verified by running every command above on a fresh checkout):
 - `uv sync` pulls the CPU `torch` wheel from `download.pytorch.org` / `download-r2.pytorch.org`; a network allow-list must permit those hosts. `train` takes ~75 s and `backtest` ~35 s on 4 cores.
 - `--provider osrm` / `graphhopper` **without `--base-url` do not query a routing server**: they return the deterministic planar approximation (the CLI prints `Source=osrm_fallback`). Pass `--base-url http://your-osrm:5000` for real road data. Run records keep both `routing_provider` (requested) and `routing_source` (what actually produced the numbers).
 - `backtest` defaults to 7 policies. The 9 registered policies are `do_nothing`, `current_replay`, `fifo_edf`, `nearest_resource`, `fixed_batch`, `greedy_cost`, `ortools_optimizer`, `ml_risk_scorer`, `ppo_agent`; pass `--policies` to run others.
-- `ingest` rewrites `data/synthetic/default/dataset_snapshot.json` (its `generated_at` timestamp changes on every run).
+- `data/synthetic/` is **not tracked**: it is regenerated from the seed, and `verify-data` fails if the regenerated content hash differs from the committed `data/expected_hashes.json` (the `generated_at` timestamp is excluded from the hash). The repo is <1 MB, so Git LFS was not needed.
 
 Launch UI, API, and MCP Server:
 

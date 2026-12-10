@@ -12,7 +12,11 @@ from rich.table import Table
 
 from app.config import RLSettings, load_app_settings
 from app.data.ingestion import ingest_orders_file, read_tabular_rows_strict, verify_snapshot
-from app.data.normalization import load_dataset_snapshot, save_dataset_snapshot
+from app.data.normalization import (
+    dataset_content_sha256,
+    load_dataset_snapshot,
+    save_dataset_snapshot,
+)
 from app.data.synthetic import generate_synthetic_dataset
 from app.data.validation import validate_dataset, validate_raw_order_rows
 from app.domain.entities import NetworkDataset
@@ -122,6 +126,58 @@ def validate(
     report = validate_dataset(ds)
     console.print_json(report.model_dump_json())
     if not report.valid:
+        raise typer.Exit(code=1)
+
+
+EXPECTED_HASHES_PATH = Path("data/expected_hashes.json")
+
+
+def _data_key(seed: int, orders_per_day: int, horizon_minutes: float) -> str:
+    return f"synthetic_reverse_v1|seed={seed}|orders_per_day={orders_per_day}|horizon={horizon_minutes:g}"
+
+
+@app.command(name="verify-data")
+def verify_data(
+    seed: Annotated[int, typer.Option("--seed", min=0)] = 42,
+    orders_per_day: Annotated[int, typer.Option("--orders-per-day", min=10)] = 110,
+    horizon_minutes: Annotated[float, typer.Option("--horizon-minutes")] = 4320.0,
+    dataset: Annotated[
+        Path | None, typer.Option("--dataset", "-d", help="Also check this on-disk snapshot matches")
+    ] = None,
+    expected: Annotated[Path, typer.Option("--expected", help="Committed hash file")] = EXPECTED_HASHES_PATH,
+    update: Annotated[bool, typer.Option("--update", help="Record the regenerated hash (maintainers only)")] = False,
+) -> None:
+    """Regenerate the synthetic dataset from its seed and confirm it matches the committed SHA-256."""
+    ds = generate_synthetic_dataset(seed=seed, orders_per_day=orders_per_day, horizon_minutes=horizon_minutes)
+    digest = dataset_content_sha256(ds)
+    key = _data_key(seed, orders_per_day, horizon_minutes)
+    table: dict[str, str] = json.loads(expected.read_text("utf-8")) if expected.exists() else {}
+
+    if update:
+        table[key] = digest
+        expected.parent.mkdir(parents=True, exist_ok=True)
+        expected.write_text(json.dumps(table, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        console.print(f"[yellow]Recorded[/yellow] {key} -> {digest}")
+        return
+
+    ok = True
+    if key not in table:
+        console.print(f"[red]No committed hash for[/red] {key} in {expected}")
+        ok = False
+    elif table[key] != digest:
+        console.print(f"[red]MISMATCH[/red] {key}\n  committed:   {table[key]}\n  regenerated: {digest}")
+        ok = False
+    else:
+        console.print(f"[green]OK[/green] {key} sha256={digest}")
+
+    if dataset is not None:
+        on_disk = dataset_content_sha256(load_dataset_snapshot(dataset))
+        if on_disk != digest:
+            console.print(f"[red]On-disk snapshot differs[/red] {dataset}: {on_disk} != {digest}")
+            ok = False
+        else:
+            console.print(f"[green]On-disk snapshot matches[/green] {dataset}")
+    if not ok:
         raise typer.Exit(code=1)
 
 
