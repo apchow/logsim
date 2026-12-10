@@ -24,7 +24,8 @@ Each table is a `.csv` file (or `.parquet`) with a header row. **Column names ar
 |---|---|---|
 | `location_id`, `name` | yes | |
 | `location_type` | yes | `return_hub` for hubs; `customer_zone` or `dropoff_point` for pickup areas |
-| `x_km`, `y_km` | yes | planar coordinates in km (project lat/lon first, e.g. to UTM) |
+| `x_km`, `y_km` | yes, unless `lat`/`lon` are given | planar coordinates in km |
+| `lat`, `lon` | instead of `x_km`/`y_km` | WGS84 degrees; projected to km around the centroid (equirectangular), which stays within 1 % of great-circle distance over a city or metro area. Give one pair or the other on each row, not both; empty `x_km`/`y_km` cells (as in the blank template) are ignored |
 | `dock_count`, `inspection_bays`, `storage_capacity_units` | hubs: yes in practice (defaults are 0) | hub capacity |
 | `robot_units`, `calendar_id` | no | defaults 0, `cal_standard` |
 
