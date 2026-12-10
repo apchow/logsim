@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>logsim pilot for returns teams</title>
+<meta name="claude:search" content="A one-page offer for logistics and returns teams: test return-pickup dispatch rules on your own network before changing operations. Shows a chart of eight dispatch policies compared on the same orders under normal, surge and storm days, a four-week pilot plan, deliverables and how to start. Like a consulting proposal leaflet or product one-pager.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Libre+Caslon+Text:wght@400;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a proposal a planner forwards to their director
+   IDEA a central-bank style bulletin: finding as title, one honest chart, ruled figures
+   PICTURE three small multiples, on-time rate per dispatch rule on identical orders, current rule marked
+   COLOUR white, ink #14161a, deep teal #0b5d63 for the leading marks, rule grey; night #0d1416
+   TYPE Libre Caslon Text for titles, Inter for text
+   LAYOUT laptop: title band, chart full width, then plan | deliverables columns; phone: stacked */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0d1416);--ink:light-dark(#14161a,#e8eef0);--mute:light-dark(#5b6470,#9aa7ad);--rule:light-dark(#d9dde1,#24323a);--teal:light-dark(#0b5d63,#4fc1c4);--tint:light-dark(#eef5f5,#122126);--base:light-dark(#b0b7bf,#56646b)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-inline:max(5vw,16px)}
+.wrap{max-width:1180px;margin:0 auto}
+h1,h2{font-family:"Libre Caslon Text",Georgia,serif;font-weight:700;letter-spacing:-.02em;line-height:1.08;text-wrap:balance;margin:0}
+h1{font-size:clamp(30px,4.2vw,48px);max-width:24ch}
+h2{font-size:clamp(22px,2.4vw,28px);margin-bottom:14px}
+.lede{font-size:17px;max-width:66ch;margin:16px 0 0;color:var(--ink)}
+.top{border-bottom:1px solid var(--rule)}
+.who{color:var(--mute);font-size:14px;margin:0 0 14px}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(11em,1fr));gap:0;margin-top:26px;border-top:1px solid var(--rule)}
+.figs div{padding:14px 16px 4px 0;border-right:1px solid var(--rule);margin-right:16px}
+.figs div:last-child{border-right:0}
+.figs b{display:block;font-family:"Libre Caslon Text",Georgia,serif;font-size:clamp(26px,3vw,34px);color:var(--teal);white-space:nowrap}
+.figs span{font-size:14px;color:var(--mute)}
+.chart-head{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;align-items:baseline}
+.note{font-size:13px;color:var(--mute)}
+.multi{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:28px;margin-top:18px}
+.panel h3{font-size:15px;margin:0 0 2px;font-weight:600}
+.panel p{margin:0 0 10px;font-size:13px;color:var(--mute)}
+.row{display:grid;grid-template-columns:8.6em minmax(0,1fr) 3.4em;gap:8px;align-items:center;font-size:13.5px;padding:3px 0}
+.row .n{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.track{height:12px;background:var(--tint);position:relative}
+.fill{position:absolute;inset:0 auto 0 0;background:var(--teal)}
+.ci{position:absolute;top:-3px;bottom:-3px;border-left:1px solid var(--ink);border-right:1px solid var(--ink);opacity:.55}
+.row.base .fill{background:var(--base)}
+.row.base .n{font-weight:600}
+.row .v{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.read{margin-top:18px;padding-top:12px;border-top:1px solid var(--rule);font-size:14px;color:var(--mute);max-width:90ch}
+.cols{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:clamp(24px,4vw,56px)}
+.steps{list-style:none;margin:0;padding:0;border-top:1px solid var(--rule)}
+.steps li{display:grid;grid-template-columns:5.2em minmax(0,1fr);gap:12px;padding:12px 0;border-bottom:1px solid var(--rule)}
+.steps .wk{font-family:"Libre Caslon Text",Georgia,serif;color:var(--teal);font-size:17px;white-space:nowrap}
+.steps b{display:block}
+.steps span{color:var(--mute);font-size:15px}
+ul.plain{margin:0;padding-left:18px}
+ul.plain li{margin:6px 0}
+.box{background:var(--tint);padding:18px 20px}
+.box h2{font-size:20px}
+.cta{display:flex;flex-wrap:wrap;gap:16px;align-items:center;justify-content:space-between}
+.btn{display:inline-block;background:var(--teal);color:light-dark(#fff,#0d1416);text-decoration:none;padding:12px 18px;font-weight:600;min-height:44px}
+.btn:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+a{color:var(--teal)}
+footer{font-size:13px;color:var(--mute);border-top:1px solid var(--rule)}
+@media(max-width:900px){.multi{grid-template-columns:minmax(0,1fr)}.cols{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.figs div{border-right:0;border-bottom:1px solid var(--rule);margin-right:0}}
+</style>
+</head>
+<body>
+<section class="band top"><div class="wrap">
+  <p class="who">logsim · open-source returns-dispatch simulator · pilot offer</p>
+  <h1>Test how you dispatch return pickups before you change it</h1>
+  <p class="lede">logsim replays your network and returns in a validated discrete-event simulator. It runs your current dispatch rule beside seven alternatives on the <em>same</em> orders and the <em>same</em> disruptions, and reports the difference in on-time pickups and cost with 95&nbsp;% confidence intervals. Live operations are never touched.</p>
+  <div class="figs">
+    <div><b>8</b><span>dispatch rules compared, including an OR-Tools optimizer</span></div>
+    <div><b>3</b><span>conditions: normal day, surge with a breakdown, storm</span></div>
+    <div><b>38 / 39</b><span>validation checks pass; the one known deviation is published</span></div>
+    <div><b>1 hash</b><span>every number reproduces from one command</span></div>
+  </div>
+</div></section>
+
+<section class="band"><div class="wrap">
+  <div class="chart-head">
+    <h2>On the example network, the twice-a-day sweep misses most deadlines once a surge or storm hits</h2>
+    <span class="note">Synthetic example data: 40 returns, 6 trucks, 2 hubs, 5 seeds</span>
+  </div>
+  <div class="multi" id="multi"></div>
+  <p class="read">Bars show the share of returns picked up and delivered to a hub on time, with whiskers for the 95&nbsp;% interval across seeds. <b>Grey is the current rule</b> (fixed sweeps at 10:00 and 16:00). None of these rules broke a hard constraint (capacity, hazmat, driver hours). Holding every order is the cheapest option and serves no one; the report shows cost and service side by side so that trap is visible. A pilot replaces this example with your own data and your real dispatch history.</p>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap cols">
+  <div>
+    <h2>A four-week pilot</h2>
+    <ol class="steps">
+      <li><span class="wk">Week 1</span><div><b>Data intake</b><span>You export locations, trucks, SKUs and 2–8 weeks of returns using our CSV templates. We validate them and list every assumption.</span></div></li>
+      <li><span class="wk">Weeks 1–2</span><div><b>Calibration</b><span>Simulated vs actual on-time rate, cost per return and miles under your real past decisions, with the gap explained.</span></div></li>
+      <li><span class="wk">Weeks 2–3</span><div><b>Policy comparison</b><span>All built-in rules plus up to two of your own, across normal, surge and disruption days, with at least 20 seeds each.</span></div></li>
+      <li><span class="wk">Weeks 3–4</span><div><b>Read-out</b><span>A recommendation with expected impact ranges, what to watch in rollout, and a reproducible bundle with hashes.</span></div></li>
+    </ol>
+  </div>
+  <div>
+    <div class="box">
+      <h2>What you get</h2>
+      <ul class="plain">
+        <li>Data-quality memo and calibration table</li>
+        <li>Pilot report: on-time rate, cost, miles and constraint checks, each with 95&nbsp;% intervals and paired significance tests</li>
+        <li>A 60-minute read-out with your operations and planning leads</li>
+        <li>The full run bundle, so your analysts can re-run every number</li>
+      </ul>
+      <h2 style="margin-top:18px">What we need</h2>
+      <ul class="plain">
+        <li>One data owner, about 4 hours in total</li>
+        <li>A data export; IDs can be hashed and coordinates shifted</li>
+        <li>A description of your current rule, ideally with a dispatch log</li>
+      </ul>
+    </div>
+    <p class="note" style="margin-top:12px">Not included: live TMS or WMS integration, or guaranteed savings. The pilot gives evidence with uncertainty ranges. Fixed fee, agreed up front.</p>
+  </div>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap">
+  <div class="cta">
+    <div>
+      <h2 style="margin:0">Fits returns 3PLs, retailers, refurbishers and battery recyclers</h2>
+      <p class="note" style="margin:6px 0 0">Try the report format yourself first: <code>logisticsbt evaluate --bundle examples/byod_template/example</code>. A commercial license is available for closed-source or hosted use.</p>
+    </div>
+    <a class="btn" href="https://github.com/apchow/logsim/issues/new?template=commercial_license.yml">Ask about a pilot</a>
+  </div>
+</div></section>
+
+<footer class="band"><div class="wrap">
+  Evidence: <a href="https://github.com/apchow/logsim/blob/main/docs/validation.md">validation page</a> ·
+  <a href="https://github.com/apchow/logsim/blob/main/examples/byod_template/example_report/pilot_report.md">full example report</a> ·
+  <a href="https://github.com/apchow/logsim/blob/main/docs/bring-your-own-data.md">data format</a> ·
+  <a href="https://github.com/apchow/logsim">source (AGPL-3.0 or commercial)</a>.
+  The figures above come from the example report, not from any customer.
+</div></footer>
+
+<script>
+{
+  // From examples/byod_template/example_report/pilot_report.json (on-time %, 95% CI half-width, cost units)
+  const data = [
+    { t: "Normal day", d: "baseline_normal", rows: [
+      ["Current rule", 51.3, 0.0, 5274, 1], ["Deadline first", 95.5, 1.4, 4453], ["Full loads", 100, 0, 3673],
+      ["Cheapest move", 100, 0, 3155], ["Risk scorer", 100, 0, 4336], ["Nearest truck", 100, 0, 4476], ["OR-Tools", 100, 0, 4292] ] },
+    { t: "Surge + breakdown", d: "peak_surge_breakdown", rows: [
+      ["Current rule", 36.1, 0.7, 6301, 1], ["Deadline first", 94.8, 2.6, 5164], ["Full loads", 99.0, 1.2, 4707],
+      ["Cheapest move", 76.6, 11.6, 4254], ["Risk scorer", 92.3, 7.3, 4924], ["Nearest truck", 96.9, 2.8, 5113], ["OR-Tools", 92.7, 7.7, 5260] ] },
+    { t: "Storm, tighter promises", d: "storm_tight_sla", rows: [
+      ["Current rule", 28.4, 5.8, 5992, 1], ["Deadline first", 77.8, 5.5, 4933], ["Full loads", 92.3, 0, 4753],
+      ["Cheapest move", 56.9, 12.2, 4074], ["Risk scorer", 29.5, 2.6, 4221], ["Nearest truck", 82.1, 4.5, 5435], ["OR-Tools", 66.9, 4.7, 5309] ] },
+  ];
+  const esc = (v) => String(v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  document.getElementById("multi").innerHTML = data.map((p) => {
+    const base = p.rows.find((r) => r[4]);
+    const others = p.rows.filter((r) => !r[4]).sort((a, b) => b[1] - a[1] || a[3] - b[3]);
+    const best = others[0];
+    const rows = [base, ...others].map((r) => {
+      const lo = Math.max(0, r[1] - r[2]), hi = Math.min(100, r[1] + r[2]);
+      return `<div class="row${r[4] ? " base" : ""}"><span class="n" title="${esc(r[0])}">${esc(r[0])}</span>` +
+        `<span class="track"><span class="fill" style="width:${r[1]}%"></span>` +
+        (r[2] > 0 ? `<span class="ci" style="left:${lo}%;width:${hi - lo}%"></span>` : "") +
+        `</span><span class="v">${r[1].toFixed(0)}%</span></div>`;
+    }).join("");
+    return `<div class="panel"><h3>${esc(p.t)}</h3><p>Best: ${esc(best[0])}, ${(best[1] - base[1]).toFixed(0)} points above the current rule at ${best[3] < base[3] ? "lower" : "higher"} cost</p>${rows}</div>`;
+  }).join("");
+}
+</script>
+</body>
+</html>
