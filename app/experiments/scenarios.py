@@ -86,9 +86,11 @@ def load_scenarios(path: str | Path = "configs/scenarios.yaml") -> dict[str, Sce
     scenarios_map: dict[str, Scenario] = {}
     cfg_path = Path(path)
     if not cfg_path.exists():
-        pkg_fallback = Path(__file__).resolve().parent.parent.parent / "configs" / "scenarios.yaml"
-        if pkg_fallback.exists():
-            cfg_path = pkg_fallback
+        here = Path(__file__).resolve().parent.parent  # the `app` package
+        for pkg_fallback in (here.parent / "configs" / "scenarios.yaml", here / "configs" / "scenarios.yaml"):
+            if pkg_fallback.exists():  # source checkout, then installed wheel
+                cfg_path = pkg_fallback
+                break
 
     if cfg_path.exists():
         raw = load_yaml_config(cfg_path)

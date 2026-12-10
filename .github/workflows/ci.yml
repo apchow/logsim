@@ -33,6 +33,12 @@ jobs:
         env:
           GRADIO_ANALYTICS_ENABLED: "False"
         run: uv run pytest
+      - name: Installed package works outside the checkout (configs ship in the wheel)
+        run: |
+          uv build --wheel -o dist
+          python -m venv /tmp/wheelcheck
+          /tmp/wheelcheck/bin/pip install --quiet pyyaml pydantic pydantic-settings && /tmp/wheelcheck/bin/pip install --quiet --no-deps dist/*.whl
+          cd /tmp && /tmp/wheelcheck/bin/python -c "import pathlib, app, yaml; f = pathlib.Path(app.__file__).parent / 'configs' / 'scenarios.yaml'; ids = {s['scenario_id'] for s in yaml.safe_load(f.read_text())['scenarios']}; assert {'baseline_normal', 'storm_tight_sla'} <= ids, ids; from app.config import load_app_settings; print(sorted(ids), load_app_settings().simulation.horizon_minutes)"
 
   # Slow (~3 min) and PPO training is only bit-reproducible on the same platform + uv.lock,
   # so this is manual / nightly rather than a required PR check.

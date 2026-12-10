@@ -89,6 +89,8 @@ def load_app_settings(config_path: str | Path | None = None) -> AppSettings:
         default_cfg = Path("configs/base.yaml")
         if not default_cfg.exists():
             default_cfg = Path(__file__).resolve().parent.parent / "configs" / "base.yaml"
+        if not default_cfg.exists():  # installed wheel: configs ship inside the package
+            default_cfg = Path(__file__).resolve().parent / "configs" / "base.yaml"
         if default_cfg.exists():
             config_path = default_cfg
     if config_path is not None and Path(config_path).exists():
