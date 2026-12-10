@@ -345,6 +345,57 @@ def backtest(
 
 
 @app.command()
+def benchmark(
+    n_seeds: Annotated[int, typer.Option("--n-seeds", min=2, help="Number of evaluation seeds")] = 20,
+    first_seed: Annotated[int, typer.Option("--first-seed")] = 1001,
+    ppo_timesteps: Annotated[int, typer.Option("--ppo-timesteps")] = 15000,
+    out: Annotated[Path, typer.Option("--out", help="Output directory for benchmark.md / benchmark.json")] = Path("docs/results"),
+    work_dir: Annotated[Path, typer.Option("--work-dir", help="Scratch dir for events/models")] = Path("artifacts/benchmark"),
+    verify: Annotated[bool, typer.Option("--verify", help="Regenerate and compare hashes with the committed benchmark.json")] = False,
+    render_only: Annotated[bool, typer.Option("--render-only", help="Re-render benchmark.md from the committed benchmark.json (no simulation)")] = False,
+) -> None:
+    """Run ALL registered policies x scenarios x seeds with CIs; one command regenerates the published table."""
+    import dataclasses
+    import shutil
+
+    from app.experiments.benchmark import (
+        BenchmarkConfig,
+        run_benchmark,
+        verify_against,
+        write_outputs,
+    )
+
+    if render_only:
+        from app.experiments.benchmark import render_markdown
+
+        committed = json.loads((out / "benchmark.json").read_text(encoding="utf-8"))
+        (out / "benchmark.md").write_text(render_markdown(committed) + "\n", encoding="utf-8")
+        console.print(f"[green]Re-rendered[/green] {out / 'benchmark.md'}")
+        return
+
+    cfg = dataclasses.replace(
+        BenchmarkConfig.default(n_seeds=n_seeds, first_seed=first_seed), ppo_timesteps=ppo_timesteps
+    )
+    if work_dir.exists():
+        shutil.rmtree(work_dir)
+    console.print(
+        f"Running {len(cfg.policies)} policies x {len(cfg.scenarios)} scenarios x {len(cfg.seeds)} seeds ..."
+    )
+    result = run_benchmark(cfg, work_dir)
+    console.print(f"config_hash={result['config_hash']} results_sha256={result['results_sha256']}")
+    if verify:
+        problems = verify_against(result, out / "benchmark.json")
+        if problems:
+            for prob in problems:
+                console.print(f"[red]MISMATCH[/red] {prob}")
+            raise typer.Exit(code=1)
+        console.print("[green]Reproduced: config and per-run results hashes match the committed benchmark.[/green]")
+        return
+    js, md = write_outputs(result, out)
+    console.print(f"[green]Wrote[/green] {md} and {js}")
+
+
+@app.command()
 def report(
     experiment: Annotated[str, typer.Option("--experiment", "-e", help="Experiment name")] = "reverse_mvp_backtest",
     baseline: Annotated[str, typer.Option("--baseline", "-b", help="Baseline policy ID")] = "current_replay",
