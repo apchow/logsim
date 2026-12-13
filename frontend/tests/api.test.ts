@@ -1,7 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ApiError, getEvaluation, uploadBundle } from "../src/lib/api";
+import { ApiError, checkAccess, getEvaluation, setApiKey, uploadBundle } from "../src/lib/api";
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  setApiKey(null);
+});
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -40,5 +43,22 @@ describe("LIVE API client", () => {
     const big = new Blob([new Uint8Array(10 * 1024 * 1024 + 1)]);
     await expect(uploadBundle("https://x.example", big)).rejects.toThrow(/10 MB/);
     expect(f).not.toHaveBeenCalled();
+  });
+
+  it("sends X-API-Key only when a key is set", async () => {
+    const f = vi.fn(async (_url: string, _init?: RequestInit) => json({ policies: [] }));
+    vi.stubGlobal("fetch", f);
+    await checkAccess("https://x.example");
+    expect(new Headers(f.mock.calls[0]?.[1]?.headers).has("X-API-Key")).toBe(false);
+    setApiKey("  s3cret  ");
+    await checkAccess("https://x.example");
+    expect(new Headers(f.mock.calls[1]?.[1]?.headers).get("X-API-Key")).toBe("s3cret");
+  });
+
+  it("explains a 401 from a server that needs a key", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => json({ detail: "Missing or invalid X-API-Key header" }, 401)));
+    await expect(checkAccess("https://x.example")).rejects.toThrow(/needs an API key/);
+    setApiKey("wrong");
+    await expect(checkAccess("https://x.example")).rejects.toThrow(/didn't accept that API key/);
   });
 });

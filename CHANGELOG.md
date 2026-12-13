@@ -29,6 +29,7 @@
 ### Security
 - REST API: `dataset_path` and `output_dir` must sit inside `data/`, `examples/` or `artifacts/` (or `LOGSIM_DATA_ROOTS`). Before, any path on the server could be read or written, and `/datasets/validate` echoed the start of a non-dataset file in its error.
 - REST API, MCP tools and runner: `scenario_id` and `experiment_name` can no longer contain `/` or `..` (previously `POST /scenarios` could write a YAML file anywhere, and `experiment_name` chose where reports were written).
+- Web and phone apps: an optional API key field on the server screen for servers that set `LOGSIM_API_KEY`. The key is sent as `X-API-Key`, kept in memory only, and checked against an endpoint that needs it before the app connects.
 - REST API: optional `X-API-Key` authentication via `LOGSIM_API_KEY`; upper bounds on seeds, scenarios, policies, orders, horizon, solver time, route points and list limits; error details are redacted.
 
 ## 0.2.0 (2026-12-10)
