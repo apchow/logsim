@@ -1,7 +1,7 @@
 name: app
 
 # Web PWA (frontend/), its end-to-end run against the real API, security scans, and the unofficial
-# Android debug APK (not signed for release, not for any store).
+# Android debug APK and unsigned iPhone IPA (not signed for release, not for any store).
 on:
   push:
     branches: [main]
@@ -84,6 +84,47 @@ jobs:
         with:
           name: logsim-android-debug-apk
           path: apk
+          retention-days: 30
+
+
+  ios:
+    # Unofficial build only: an unsigned IPA. It cannot be installed as is; it must be re-signed with the
+    # owner's own Apple certificate first. No App Store or TestFlight upload.
+    runs-on: macos-latest
+    needs: web
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - name: Build the web app and copy it into the iPhone project
+        run: npm run build && npx cap sync ios
+      - name: Build the app without code signing
+        working-directory: frontend/ios/App
+        run: |
+          xcodebuild -project App.xcodeproj -scheme App -configuration Release \
+            -sdk iphoneos -destination "generic/platform=iOS" -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
+      - name: Package the unsigned IPA
+        run: |
+          app=ios/App/build/Build/Products/Release-iphoneos/App.app
+          test -d "$app"
+          if /usr/libexec/PlistBuddy -c "Print :NSAppTransportSecurity:NSAllowsArbitraryLoads" "$app/Info.plist" | grep -q true; then
+            echo "App Transport Security must stay on"; exit 1
+          fi
+          rm -rf ipa && mkdir -p ipa/Payload && cp -R "$app" ipa/Payload/
+          (cd ipa && zip -qry logsim-unofficial-unsigned.ipa Payload && rm -rf Payload)
+          shasum -a 256 ipa/logsim-unofficial-unsigned.ipa | tee ipa/SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: logsim-ios-unsigned-ipa
+          path: frontend/ipa
           retention-days: 30
 
   e2e:
