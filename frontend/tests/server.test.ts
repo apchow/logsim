@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { normalizeServerUrl, ServerUrlError } from "../src/lib/server";
+import { afterEach, describe, expect, it } from "vitest";
+import { normalizeServerUrl, ServerUrlError, setAllowLocalHttp } from "../src/lib/server";
 
 describe("LIVE server address", () => {
   it.each([
@@ -26,5 +26,16 @@ describe("LIVE server address", () => {
     "https://logsim.example.com/#x",
   ])("refuses %s", (input) => {
     expect(() => normalizeServerUrl(input)).toThrow(ServerUrlError);
+  });
+});
+
+describe("inside the Android and iPhone apps", () => {
+  afterEach(() => setAllowLocalHttp(true));
+
+  it("accepts https only, even for localhost", () => {
+    setAllowLocalHttp(false);
+    expect(normalizeServerUrl("https://logsim.example.com")).toBe("https://logsim.example.com");
+    expect(() => normalizeServerUrl("http://localhost:8000")).toThrow(ServerUrlError);
+    expect(() => normalizeServerUrl("http://127.0.0.1:8000")).toThrow(/must use https/);
   });
 });
