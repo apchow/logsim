@@ -1,0 +1,31 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: dark;
+}
+
+.report-md {
+  font-size: 0.875rem;
+  line-height: 1.5;
+  color: var(--color-slate-200);
+  overflow-wrap: anywhere;
+}
+.report-md h1 { font-size: 1.25rem; font-weight: 700; margin: 0 0 0.75rem; }
+.report-md h2 { font-size: 1.05rem; font-weight: 600; margin: 1.25rem 0 0.5rem; }
+.report-md h3 { font-size: 0.95rem; font-weight: 600; margin: 1rem 0 0.5rem; }
+.report-md p, .report-md ul { margin: 0.5rem 0; }
+.report-md ul { list-style: disc; padding-left: 1.25rem; }
+.report-md code { font-family: ui-monospace, monospace; font-size: 0.8em; background: var(--color-slate-950); padding: 0 0.25rem; border-radius: 0.25rem; }
+.report-md a { color: var(--color-emerald-300); text-decoration: underline; }
+.report-md table { display: block; overflow-x: auto; border-collapse: collapse; margin: 0.75rem 0; font-size: 0.75rem; }
+.report-md th, .report-md td { border: 1px solid var(--color-slate-800); padding: 0.25rem 0.5rem; white-space: nowrap; }
+.report-md th { background: var(--color-slate-950); }
+
+@media print {
+  .no-print { display: none !important; }
+  body { background: white !important; color: black !important; }
+  section { border: none !important; background: white !important; }
+  .report-md, .report-md th, .report-md td, dd, dt, pre { color: black !important; background: white !important; }
+  .report-md table { display: table; }
+  .report-md th, .report-md td { white-space: normal; }
+}

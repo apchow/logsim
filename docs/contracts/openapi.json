@@ -156,6 +156,103 @@
         "title": "BacktestResponse",
         "type": "object"
       },
+      "EvaluationRequest": {
+        "properties": {
+          "annual_orders": {
+            "anyOf": [
+              {
+                "maximum": 1000000000000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Annual Orders"
+          },
+          "bundle_id": {
+            "description": "An id from POST /bundles, or \"example\" for the repo's example bundle",
+            "title": "Bundle Id",
+            "type": "string"
+          },
+          "currency": {
+            "default": "cost units",
+            "maxLength": 24,
+            "title": "Currency",
+            "type": "string"
+          },
+          "currency_per_cost_unit": {
+            "default": 1.0,
+            "exclusiveMinimum": 0.0,
+            "maximum": 1000000000.0,
+            "title": "Currency Per Cost Unit",
+            "type": "number"
+          },
+          "first_seed": {
+            "default": 1,
+            "maximum": 1000000.0,
+            "minimum": 0.0,
+            "title": "First Seed",
+            "type": "integer"
+          },
+          "n_seeds": {
+            "default": 10,
+            "maximum": 20.0,
+            "minimum": 2.0,
+            "title": "N Seeds",
+            "type": "integer"
+          },
+          "policies": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 16,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Policies"
+          },
+          "scenarios": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 16,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scenarios"
+          },
+          "value_per_on_time_order": {
+            "anyOf": [
+              {
+                "maximum": 1000000000.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value Per On Time Order"
+          }
+        },
+        "required": [
+          "bundle_id"
+        ],
+        "title": "EvaluationRequest",
+        "type": "object"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -521,6 +618,37 @@
         "summary": "Run Backtest"
       }
     },
+    "/bundles": {
+      "post": {
+        "description": "Upload your tables as a raw `application/zip` body; returns row counts or a 422 naming the file and row.",
+        "operationId": "upload_bundle_bundles_post",
+        "requestBody": {
+          "content": {
+            "application/zip": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Upload a bundle zip and validate it",
+        "tags": [
+          "pilot"
+        ]
+      }
+    },
     "/datasets/synthetic": {
       "post": {
         "description": "Generate, validate, and save a synthetic reverse-logistics snapshot.",
@@ -626,6 +754,177 @@
           }
         },
         "summary": "Validate Dataset Endpoint"
+      }
+    },
+    "/evaluations": {
+      "post": {
+        "description": "Start `evaluate` on an uploaded bundle (or \"example\") in the background; poll GET /evaluations/{id}.",
+        "operationId": "start_evaluation_evaluations_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EvaluationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Start Evaluation Evaluations Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Start a pilot evaluation",
+        "tags": [
+          "pilot"
+        ]
+      }
+    },
+    "/evaluations/{evaluation_id}": {
+      "get": {
+        "description": "State (queued, running, done, failed) and how many runs are finished out of the total.",
+        "operationId": "get_evaluation_evaluations__evaluation_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "evaluation_id",
+            "required": true,
+            "schema": {
+              "title": "Evaluation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Evaluation Evaluations  Evaluation Id  Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Evaluation state and progress",
+        "tags": [
+          "pilot"
+        ]
+      }
+    },
+    "/evaluations/{evaluation_id}/report.json": {
+      "get": {
+        "description": "Every number of the pilot report, with config, results and dataset hashes.",
+        "operationId": "get_report_json_evaluations__evaluation_id__report_json_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "evaluation_id",
+            "required": true,
+            "schema": {
+              "title": "Evaluation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Pilot report as JSON",
+        "tags": [
+          "pilot"
+        ]
+      }
+    },
+    "/evaluations/{evaluation_id}/report.md": {
+      "get": {
+        "description": "The human-readable pilot report (`text/markdown`).",
+        "operationId": "get_report_md_evaluations__evaluation_id__report_md_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "evaluation_id",
+            "required": true,
+            "schema": {
+              "title": "Evaluation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Pilot report as Markdown",
+        "tags": [
+          "pilot"
+        ]
       }
     },
     "/experiments/{experiment_name}/compare": {

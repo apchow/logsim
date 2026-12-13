@@ -1,0 +1,94 @@
+name: app
+
+# Web PWA (frontend/), its end-to-end run against the real API, and security scans.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+  schedule:
+    - cron: "41 4 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - name: Type check
+        run: npm run typecheck
+      - name: Unit tests (report schema, dashboard numbers, server address rules, storage, API client)
+        run: npm test
+      - name: Build
+        run: npm run build
+      - name: Dependency audit (all app packages, moderate and above)
+        run: npm run audit
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-dist
+          path: frontend/dist
+          retention-days: 14
+
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v3
+        with:
+          python-version: "3.12"
+      - run: uv sync
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci && npm run build
+        working-directory: frontend
+      - run: npx playwright install --with-deps chromium
+        working-directory: frontend
+      - name: Playwright (DEMO offline, LIVE https rule, LIVE example run reproduces committed hashes)
+        run: npx playwright test
+        working-directory: frontend
+        env:
+          CI: "1"
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-report
+          path: frontend/playwright-report
+          retention-days: 14
+
+  security:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v3
+        with:
+          python-version: "3.12"
+      - name: Bandit (Python static analysis, medium and high)
+        run: uvx bandit -r app -ll
+      - name: pip-audit (locked Python dependencies)
+        # orjson 3.13.0: advisories with no fixed release yet (transitive, via gradio). Remove once one ships.
+        run: |
+          uv export --frozen --extra dev --no-hashes --no-emit-project > /tmp/requirements.txt
+          uvx pip-audit -r /tmp/requirements.txt --disable-pip --no-deps \
+            --ignore-vuln PYSEC-2026-4403 --ignore-vuln PYSEC-2026-4404 \
+            --ignore-vuln PYSEC-2026-4405 --ignore-vuln PYSEC-2026-4406
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: npm audit (all app packages, high and critical)
+        working-directory: frontend
+        run: npm ci --ignore-scripts && npm audit --audit-level=high

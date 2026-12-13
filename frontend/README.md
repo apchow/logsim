@@ -1,0 +1,67 @@
+# logsim app (web PWA, Android, iPhone)
+
+One React + TypeScript codebase for the web (installable PWA, deployed on Vercel) and, through Capacitor, the
+Android and iPhone apps. The app never computes a KPI, an interval or a recommendation itself: it shows the
+numbers in `pilot_report.json` as the engine wrote them.
+
+## Modes
+
+- **DEMO**: opens the committed example report (`examples/byod_template/example_report`), bundled into the app.
+  Works offline on first launch and sends nothing anywhere.
+- **LIVE**: you enter your own logsim server. The app uploads your bundle zip, starts `evaluate`, shows progress,
+  then the dashboard and the full report. The server must be `https://`; `http://` is accepted only for
+  `localhost` / `127.0.0.1` while you test.
+
+## Run it
+
+```bash
+# API (from the repo root). List the app's origin so the browser may call the API.
+LOGSIM_CORS_ORIGINS=http://localhost:5173 uv run uvicorn app.api.main:app --port 8000
+
+# App
+cd frontend
+npm ci
+npm run dev        # http://localhost:5173, then LIVE -> http://localhost:8000
+```
+
+`npm run build` writes `dist/`; `npm run preview` serves it on port 4173.
+
+## Tests
+
+```bash
+npm run typecheck
+npm test                 # Vitest: report schema, dashboard numbers, server address rules, storage, API client
+npm run e2e              # Playwright: starts uvicorn + the built app; LIVE run of the example, seeds 1-5,
+                         # must reproduce config_hash, results_sha256 and dataset_sha256 of the committed report
+npm run audit            # npm audit, runtime packages, high and critical
+```
+
+`src/data/` holds copies of `examples/byod_template/{example,example_report,blank}`. After changing those, run
+`npm run sync-example`; a unit test fails in CI when the copies drift.
+
+## Security
+
+- **No secrets in the client.** The app has no API keys and no backend of its own.
+- **Transport:** LIVE servers must be https (except localhost). Requests send no cookies and no referrer, and
+  refuse redirects. The service worker caches the app shell only, never API responses.
+- **Untrusted input:** every server response and every stored report is validated with a schema before use.
+  The report's Markdown is rendered without raw HTML, and links are kept only when they are `https://`.
+- **Headers:** `vercel.json` sets a strict Content-Security-Policy (scripts from the app's own origin only; no
+  inline scripts, no `eval`), HSTS, `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy: no-referrer` and a
+  Permissions-Policy that turns off camera, microphone, location and payments. `index.html` carries the same
+  CSP for the mobile shells.
+- **Server side** (see `docs/api.md`): zip size, entry and unpacked-size limits, only known file names, no
+  paths, symlinks or encrypted entries, random ids checked before use, capped seeds and queue, and CORS only
+  for the origins you list.
+- **On device:** the server address and the last 10 reports, in local storage. History → "Clear everything"
+  removes them.
+
+## Deploy on Vercel
+
+Create a Vercel project from this repository with **Root Directory** set to `frontend` (framework: Vite). The
+build command, output folder and security headers come from `frontend/vercel.json`. Then start your API with
+`LOGSIM_CORS_ORIGINS=https://<your-project>.vercel.app`.
+
+## License
+
+AGPL-3.0-or-later, or the commercial license in `COMMERCIAL-LICENSE.md`, like the rest of logsim.

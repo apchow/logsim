@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import os
 from typing import Annotated, Any
 
 from fastapi import Body, FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
 
 from app import __version__
+from app.api.pilot import router as pilot_router
 from app.api.schemas import (
     AnalyzeRequest,
     BacktestRequest,
@@ -43,6 +46,21 @@ app = FastAPI(
     version=__version__,
     description="Discrete-event backtesting API for reverse-logistics AI, OR-Tools, and rule policies.",
 )
+
+# Browsers may only call this API cross-origin from origins you list (comma-separated), e.g. the web app's
+# own domain. Unset means no CORS headers at all, so other sites can't read responses.
+_cors = [o.strip() for o in os.environ.get("LOGSIM_CORS_ORIGINS", "").split(",") if o.strip()]
+if _cors:
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=_cors,
+        allow_methods=["GET", "POST"],
+        allow_headers=["Content-Type"],
+        allow_credentials=False,
+        max_age=600,
+    )
+
+app.include_router(pilot_router)
 
 
 @app.get("/health")

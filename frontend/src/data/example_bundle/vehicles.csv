@@ -1,0 +1,7 @@
+vehicle_id,home_hub_id,capacity_kg,capacity_m3,capacity_units,hazmat_certified,speed_kmph,cost_per_hour,cost_per_km,emission_kg_co2_per_km,calendar_id
+VEH-01,HUB-NORTH,180.0,2.2,22,True,45.0,34.0,1.15,0.27,cal_driver_day
+VEH-02,HUB-NORTH,160.0,2.0,20,False,48.0,30.0,1.05,0.24,cal_driver_day
+VEH-03,HUB-NORTH,220.0,2.6,26,True,42.0,36.0,1.22,0.31,cal_driver_day
+VEH-04,HUB-SOUTH,180.0,2.2,22,True,46.0,33.0,1.12,0.26,cal_driver_day
+VEH-05,HUB-SOUTH,150.0,1.8,18,False,50.0,29.0,1.0,0.21,cal_driver_day
+VEH-06,HUB-SOUTH,210.0,2.5,25,False,44.0,32.0,1.1,0.25,cal_driver_day

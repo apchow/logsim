@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import math
 import platform
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -110,6 +111,7 @@ def run_evaluation(
     cfg: EvaluateConfig,
     work_dir: Path,
     progress: bool = True,
+    on_run: Callable[[int, int], None] | None = None,
 ) -> dict[str, Any]:
     log = report.dispatch_log
     if HISTORY_REPLAY in cfg.policies and not log:
@@ -135,7 +137,7 @@ def run_evaluation(
         return pol
 
     df = run_grid(
-        cfg.seeds, adapted.scenarios, cfg.policies, lambda _seed: dataset, settings, ppo_path, progress, factory
+        cfg.seeds, adapted.scenarios, cfg.policies, lambda _seed: dataset, settings, ppo_path, progress, factory, on_run
     )
     fidelity: dict[str, dict[str, int]] = {}
     for scn, pol in replays:
