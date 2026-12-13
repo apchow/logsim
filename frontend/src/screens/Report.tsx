@@ -2,6 +2,7 @@ import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { Button, Card, Hash } from "../components/ui";
 import { safeName, saveFile } from "../lib/files";
+import { isNative } from "../platform";
 import { reproduceCommand } from "../lib/report";
 import { useApp } from "../state";
 
@@ -38,9 +39,12 @@ export function Report() {
         >
           Export Markdown
         </Button>
-        <Button variant="secondary" onClick={() => window.print()}>
-          Export PDF
-        </Button>
+        {!isNative && (
+          // Phones have no print dialog inside the app; there the JSON and Markdown go to the share sheet.
+          <Button variant="secondary" onClick={() => window.print()}>
+            Export PDF
+          </Button>
+        )}
       </div>
 
       <Card title="Reproducibility">

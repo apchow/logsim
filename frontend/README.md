@@ -56,6 +56,25 @@ npm run audit            # npm audit, runtime packages, high and critical
 - **On device:** the server address and the last 10 reports, in local storage. History → "Clear everything"
   removes them.
 
+## Android (unofficial debug APK)
+
+Not for the Play Store: the APK is signed with the standard debug key, so it installs by hand only
+("install unknown apps" must be allowed for the app you open it from). Each CI run uploads it as the
+`logsim-android-debug-apk` artifact with its SHA-256.
+
+To build it yourself you need Node 24, Java 21 and the Android SDK:
+
+```bash
+npm ci
+npm run android:apk      # builds the web app, copies it into android/, runs ./gradlew assembleDebug
+# -> android/app/build/outputs/apk/debug/app-debug.apk
+```
+
+Inside the app: LIVE servers must be https (no exception for localhost, because the phone has no logsim
+server of its own), no clear-text traffic and no user-added certificate authorities, no cloud backup of
+saved servers and reports, exports go through the share sheet from the app's cache folder only, and the
+only permission is internet access. PDF export is web only.
+
 ## Deploy on Vercel
 
 Create a Vercel project from this repository with **Root Directory** set to `frontend` (framework: Vite). The
