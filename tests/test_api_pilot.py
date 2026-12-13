@@ -10,6 +10,7 @@ import zipfile
 from pathlib import Path
 
 import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 from app.api import pilot
@@ -42,7 +43,9 @@ def _post_zip(client: TestClient, data: bytes) -> object:
 
 
 def test_upload_example_bundle_returns_counts_and_same_hash(client: TestClient) -> None:
-    committed = json.loads((ROOT / "examples/byod_template/example_report/pilot_report.json").read_text())
+    committed = json.loads(
+        (ROOT / "examples/byod_template/example_report/pilot_report.json").read_text()
+    )
     for prefix in ("", "my_bundle/"):
         r = _post_zip(client, _zip(_example_files(), prefix))
         assert r.status_code == 200, r.text
@@ -104,7 +107,9 @@ def test_symlink_entry_is_refused(client: TestClient) -> None:
     assert "symbolic links" in r.json()["detail"]["message"]
 
 
-def test_zip_bomb_and_oversize_uploads_are_refused(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_zip_bomb_and_oversize_uploads_are_refused(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setattr(pilot, "MAX_UNPACKED_BYTES", 1000)
     r = _post_zip(client, _zip({"orders.csv": b"a" * 5000}))
     assert r.status_code == 422 and "unpacked" in r.json()["detail"]["message"]
@@ -115,7 +120,9 @@ def test_zip_bomb_and_oversize_uploads_are_refused(client: TestClient, monkeypat
 
 def test_not_a_zip_and_wrong_content_type(client: TestClient) -> None:
     assert _post_zip(client, b"hello").status_code == 422
-    r = client.post("/bundles", content=_zip(_example_files()), headers={"Content-Type": "text/plain"})
+    r = client.post(
+        "/bundles", content=_zip(_example_files()), headers={"Content-Type": "text/plain"}
+    )
     assert r.status_code == 415
 
 
@@ -129,8 +136,13 @@ def test_duplicate_table_as_csv_and_parquet_is_refused(client: TestClient) -> No
 def test_evaluation_request_validation(client: TestClient) -> None:
     assert client.post("/evaluations", json={"bundle_id": "../../etc"}).status_code == 422
     assert client.post("/evaluations", json={"bundle_id": "0" * 32}).status_code == 404
-    assert client.post("/evaluations", json={"bundle_id": "example", "n_seeds": 999}).status_code == 422
-    r = client.post("/evaluations", json={"bundle_id": "example", "policies": ["ppo_agent", "fifo_edf"]})
+    assert (
+        client.post("/evaluations", json={"bundle_id": "example", "n_seeds": 999}).status_code
+        == 422
+    )
+    r = client.post(
+        "/evaluations", json={"bundle_id": "example", "policies": ["ppo_agent", "fifo_edf"]}
+    )
     assert r.status_code == 422
     r = client.post("/evaluations", json={"bundle_id": "example", "scenarios": ["nope"]})
     assert r.status_code == 422
@@ -183,9 +195,13 @@ def test_progress_callback_does_not_change_results(tmp_path: Path) -> None:
     from app.experiments.evaluate import EvaluateConfig, run_evaluation
 
     ds, rep = load_bundle(EXAMPLE)
-    cfg = EvaluateConfig(seeds=(1, 2), scenarios=("baseline_normal",), policies=("current_replay", "fifo_edf"))
+    cfg = EvaluateConfig(
+        seeds=(1, 2), scenarios=("baseline_normal",), policies=("current_replay", "fifo_edf")
+    )
     calls: list[tuple[int, int]] = []
-    with_cb = run_evaluation(ds, rep, cfg, tmp_path / "a", progress=False, on_run=lambda d, t: calls.append((d, t)))
+    with_cb = run_evaluation(
+        ds, rep, cfg, tmp_path / "a", progress=False, on_run=lambda d, t: calls.append((d, t))
+    )
     without = run_evaluation(ds, rep, cfg, tmp_path / "b", progress=False)
     assert calls == [(1, 4), (2, 4), (3, 4), (4, 4)]
     assert with_cb["results_sha256"] == without["results_sha256"]
@@ -195,3 +211,70 @@ def test_progress_callback_does_not_change_results(tmp_path: Path) -> None:
 def test_cors_is_off_by_default(client: TestClient) -> None:
     r = client.get("/health", headers={"Origin": "https://evil.example"})
     assert "access-control-allow-origin" not in r.headers
+
+
+def _wait(client: TestClient, evaluation_id: str) -> dict[str, object]:
+    deadline = time.time() + 120
+    while time.time() < deadline:
+        state = client.get(f"/evaluations/{evaluation_id}").json()
+        if state["state"] in ("done", "failed"):
+            return state
+        time.sleep(0.05)
+    raise AssertionError("evaluation did not finish")
+
+
+def test_nameless_bundle_hash_is_stable_and_baseline_is_always_run(client: TestClient) -> None:
+    files = _example_files()
+    files["bundle.json"] = json.dumps({"synthetic": True}).encode()
+    hashes = set()
+    for prefix in ("", "first_folder/", "other/"):
+        r = _post_zip(client, _zip(files, prefix))
+        assert r.status_code == 200, r.text
+        hashes.add(r.json()["dataset_sha256"])
+    # the server's random upload folder name must not leak into the dataset hash
+    assert len(hashes) == 1
+    bundle_id = r.json()["bundle_id"]
+    r = client.post(
+        "/evaluations",
+        json={
+            "bundle_id": bundle_id,
+            "n_seeds": 2,
+            "scenarios": ["baseline_normal"],
+            "policies": ["fifo_edf"],
+        },
+    )
+    assert r.status_code == 202, r.text
+    job = r.json()
+    assert job["total_runs"] == 4  # fifo_edf plus the baseline it is compared with
+    state = _wait(client, job["evaluation_id"])
+    assert state["state"] == "done", state
+    data = client.get(f"/evaluations/{job['evaluation_id']}/report.json").json()
+    assert data["bundle"]["dataset_sha256"] in hashes
+    assert data["n_runs"] == 4
+
+
+def test_history_replay_needs_a_dispatch_log(client: TestClient) -> None:
+    bundle_id = _post_zip(client, _zip(_example_files())).json()["bundle_id"]
+    r = client.post(
+        "/evaluations", json={"bundle_id": bundle_id, "n_seeds": 2, "policies": ["history_replay"]}
+    )
+    assert r.status_code == 422
+    assert "dispatch_log" in r.text
+
+
+def test_pruning_keeps_bundles_that_queued_jobs_need(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(pilot, "MAX_KEPT_BUNDLES", 1)
+    monkeypatch.setattr(pilot, "_jobs", {})
+    first = _post_zip(client, _zip(_example_files())).json()["bundle_id"]
+    pilot._jobs["a" * 32] = pilot.Evaluation("a" * 32, bundle_id=first, state="queued")
+    time.sleep(0.02)
+    second = _post_zip(client, _zip(_example_files())).json()["bundle_id"]
+    assert pilot._bundle_dir(first).is_dir()
+    assert pilot._bundle_dir(second).is_dir()
+    pilot._jobs.clear()
+    time.sleep(0.02)
+    _post_zip(client, _zip(_example_files()))
+    with pytest.raises(HTTPException):
+        pilot._bundle_dir(first)

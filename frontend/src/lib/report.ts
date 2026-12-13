@@ -100,7 +100,10 @@ export function parseReport(raw: unknown): PilotReport {
       `This isn't a logsim pilot report: ${first ? `${first.path.join(".") || "(root)"}: ${first.message}` : "unknown problem"}`,
     );
   }
-  return res.data;
+  // Return the whole report as received, not the parsed copy: the schema checks the fields the screens read,
+  // but zod drops keys it doesn't list, and exports and history must keep every field (config.simulation,
+  // scenario_definitions, results_sha256_by_policy, replay_fidelity, ...) so the hashes can be recomputed.
+  return raw as PilotReport;
 }
 
 export interface ScenarioView {

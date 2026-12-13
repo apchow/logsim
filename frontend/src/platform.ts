@@ -1,5 +1,5 @@
 import { Capacitor } from "@capacitor/core";
-import { setFileSaver } from "./lib/files";
+import { blobToBase64, isTextBlob, setFileSaver } from "./lib/files";
 import { setAllowLocalHttp } from "./lib/server";
 import { setStore } from "./lib/storage";
 
@@ -34,12 +34,11 @@ export async function setupPlatform(): Promise<void> {
 
   setFileSaver(async (name, blob) => {
     // Written to the app's cache folder only, then handed to the share sheet; the user picks where it goes.
-    const written = await Filesystem.writeFile({
-      path: name,
-      data: await blob.text(),
-      directory: Directory.Cache,
-      encoding: Encoding.UTF8,
-    });
+    // JSON and Markdown are written as UTF-8 text; ZIPs and other binaries as their exact bytes (base64 in,
+    // no text encoding), so a shared template or bundle still unzips.
+    const written = isTextBlob(blob)
+      ? await Filesystem.writeFile({ path: name, data: await blob.text(), directory: Directory.Cache, encoding: Encoding.UTF8 })
+      : await Filesystem.writeFile({ path: name, data: await blobToBase64(blob), directory: Directory.Cache });
     await Share.share({ title: name, files: [written.uri] });
   });
 

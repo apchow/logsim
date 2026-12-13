@@ -5,9 +5,12 @@ import { exampleBundleZip } from "../lib/example";
 import { useApp } from "../state";
 
 const DEFAULT_SCENARIOS = ["baseline_normal", "peak_surge_breakdown", "storm_tight_sla"];
+// Every run is compared against this policy, so it is always included (the server adds it too).
+const BASELINE = "current_replay";
 
 export function NewRun() {
-  const { server, go } = useApp();
+  const { server, go, mode, setMode } = useApp();
+  const live = mode === "live";
   const [file, setFile] = useState<File | null>(null);
   const [useExample, setUseExample] = useState(true);
   const [firstSeed, setFirstSeed] = useState(1);
@@ -22,14 +25,27 @@ export function NewRun() {
   const [bundle, setBundle] = useState<BundleInfo | null>(null);
 
   useEffect(() => {
-    if (!server) return;
+    // DEMO mode sends nothing anywhere, even when a server address is still saved.
+    if (!live || !server) return;
     listOptions(server)
       .then((o) => {
         setOptions(o);
         setPolicies(o.policies);
       })
       .catch(() => setOptions(null));
-  }, [server]);
+  }, [live, server]);
+
+  if (!live) {
+    return (
+      <Card title="New run">
+        <p className="mb-3 text-sm text-slate-300">
+          You're in DEMO mode, which sends nothing anywhere. Runs on your own data need LIVE mode and your logsim
+          server.
+        </p>
+        <Button onClick={() => void setMode("live")}>Switch to LIVE mode</Button>
+      </Card>
+    );
+  }
 
   if (!server) {
     return (
@@ -53,8 +69,8 @@ export function NewRun() {
       setError({ message: "The zip is larger than 10 MB.", row: null });
       return;
     }
-    if (scenarios.length === 0 || (policies && policies.length < 2)) {
-      setError({ message: "Pick at least one scenario and two policies.", row: null });
+    if (scenarios.length === 0 || (policies && new Set([BASELINE, ...policies]).size < 2)) {
+      setError({ message: "Pick at least one scenario and one policy to compare with the baseline.", row: null });
       return;
     }
     const annual = annualOrders.trim() ? Number(annualOrders) : undefined;
@@ -68,7 +84,8 @@ export function NewRun() {
       setBundle(info);
       setBusy("Starting the evaluation…");
       const allPolicies = options?.policies ?? [];
-      const chosenPolicies = policies && policies.length !== allPolicies.length ? policies : undefined;
+      const withBaseline = policies && allPolicies.includes(BASELINE) && !policies.includes(BASELINE) ? [BASELINE, ...policies] : policies;
+      const chosenPolicies = withBaseline && withBaseline.length !== allPolicies.length ? withBaseline : undefined;
       const job = await startEvaluation(server, {
         bundle_id: info.bundle_id,
         first_seed: firstSeed,
@@ -158,8 +175,14 @@ export function NewRun() {
             <div className="flex flex-wrap gap-2">
               {options.policies.map((p) => (
                 <label key={p} className="flex min-h-9 items-center gap-1.5 rounded-lg bg-slate-950 px-2 text-xs">
-                  <input type="checkbox" checked={policies.includes(p)} onChange={() => setPolicies(toggle(policies, p))} />
+                  <input
+                    type="checkbox"
+                    checked={p === BASELINE || policies.includes(p)}
+                    disabled={p === BASELINE}
+                    onChange={() => setPolicies(toggle(policies, p))}
+                  />
                   {p}
+                  {p === BASELINE ? <span className="text-slate-400">(baseline, always run)</span> : null}
                 </label>
               ))}
             </div>

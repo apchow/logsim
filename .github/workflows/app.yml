@@ -63,6 +63,15 @@ jobs:
           java-version: 21
           cache: gradle
       # The runner image already ships the Android SDK (ANDROID_HOME).
+      # Keep one unofficial debug signing key across runs, so a newer APK installs over an older one without
+      # wiping saved servers and history. Gradle makes the key on the first run; the weekly scheduled run keeps
+      # the cache alive. Saved only from main, so a pull request can't replace it.
+      - name: Restore the debug signing key
+        id: debugkey
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: logsim-android-debug-keystore-v1
       - run: npm ci
       - name: Build the web app and copy it into the Android project
         run: npm run build && npx cap sync android
@@ -80,6 +89,12 @@ jobs:
           fi
           mkdir -p ../apk && cp "$apk" ../apk/logsim-unofficial-debug.apk
           sha256sum ../apk/logsim-unofficial-debug.apk | tee ../apk/SHA256SUMS
+      - name: Save the debug signing key (first run on main only)
+        if: steps.debugkey.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: logsim-android-debug-keystore-v1
       - uses: actions/upload-artifact@v4
         with:
           name: logsim-android-debug-apk
