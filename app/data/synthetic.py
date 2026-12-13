@@ -32,6 +32,8 @@ from app.routing.adapters import (
     resolve_profile_spec,
 )
 
+MIN_SYNTHETIC_HORIZON_MINUTES = 720.0
+
 
 def _euclidean_km(a: Location, b: Location) -> float:
     return math.hypot(a.x_km - b.x_km, a.y_km - b.y_km)
@@ -463,8 +465,19 @@ def generate_synthetic_dataset(
     reasons = ["size_or_fit", "defective", "damaged_in_transit", "changed_mind", "wrong_item"]
     conditions = ["unopened_new", "opened_good", "minor_wear", "damaged_box"]
 
+    # Orders arrive from 06:00 and need 3 h before the horizon ends, so a horizon under 12 h
+    # leaves (almost) no valid arrival minute and the rejection loop below would never finish.
+    if horizon_minutes < MIN_SYNTHETIC_HORIZON_MINUTES:
+        raise ValueError(
+            f"horizon_minutes must be at least {MIN_SYNTHETIC_HORIZON_MINUTES:g} (12 hours) "
+            "for synthetic data"
+        )
     raw_timestamps: list[float] = []
+    attempts = 0
     while len(raw_timestamps) < n_orders:
+        attempts += 1
+        if attempts > 1000 * n_orders:
+            raise ValueError("could not place synthetic orders inside the horizon")
         day_idx = int(rng.integers(0, max(1, math.ceil(total_days))))
         # Peak arrival between 08:00 and 19:00
         hour = float(np.clip(rng.normal(13.5, 3.8), 6.0, 21.5))

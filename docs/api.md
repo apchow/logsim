@@ -8,6 +8,14 @@ uvicorn app.api.main:app --host 127.0.0.1 --port 8000
 
 Interactive OpenAPI docs are available at `http://127.0.0.1:8000/docs`.
 
+### Access and input limits
+
+- **API key.** Set `LOGSIM_API_KEY` to require an `X-API-Key` header on every endpoint except `/health`. Unset, the API has no authentication and is meant for local or trusted-network use only. The web app's LIVE mode doesn't send this header yet, so leave the key unset for a server that the web app calls directly, and put authentication in a proxy in front instead.
+- **File paths.** `dataset_path` and `output_dir` must resolve (symlinks followed) inside an allowed root: `data/`, `examples/` and `artifacts/` under the working directory, or the `os.pathsep`-separated list in `LOGSIM_DATA_ROOTS`. Anything else returns `403`. The CLI and the local MCP stdio server are not restricted.
+- **Names.** `scenario_id`, `experiment_name` and `dataset_id` must match `^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$` and must not contain `..`, because they become file and directory names.
+- **Work size.** At most 50 seeds, 10 scenarios and 12 policies per backtest, 5,000 orders per day, a 30-day horizon, a 30 s solver limit, 500 points per route or optimize request, and `limit <= 5000` on `/runs` and `/runs/{run_id}/events`. Requests over a limit return `422`.
+- **Errors** never echo file contents back; validation details are redacted and capped at 300 characters.
+
 ## Endpoints
 
 | Method | Path | Description |

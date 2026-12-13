@@ -10,6 +10,7 @@ Only the latest release on `main` receives fixes.
 
 ## Scope notes
 
-- The FastAPI, MCP and Gradio servers are meant for **local or trusted-network use**. They have no authentication. Don't expose them to the internet without a reverse proxy that adds it.
+- The FastAPI, MCP and Gradio servers are meant for **local or trusted-network use**. The REST API requires an `X-API-Key` header when `LOGSIM_API_KEY` is set; the MCP and Gradio servers have no authentication. Don't expose any of them to the internet without TLS and authentication in front.
+- The REST API only reads datasets from and writes outputs to `data/`, `examples/` and `artifacts/` (or `LOGSIM_DATA_ROOTS`), checks names that become file paths, and caps per-request work. See [docs/api.md](docs/api.md#access-and-input-limits).
 - `logisticsbt evaluate` reads local files only and makes no network calls.
 - The optional Gemini analyst sends experiment summaries to Google only when `GEMINI_API_KEY` is set.
