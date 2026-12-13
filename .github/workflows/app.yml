@@ -62,7 +62,7 @@ jobs:
           distribution: temurin
           java-version: 21
           cache: gradle
-      - uses: android-actions/setup-android@v3
+      # The runner image already ships the Android SDK (ANDROID_HOME).
       - run: npm ci
       - name: Build the web app and copy it into the Android project
         run: npm run build && npx cap sync android
