@@ -5,6 +5,11 @@
 ### Fixed
 - Phone apps: the blank template and example bundle ZIPs shared from the Android and iPhone apps were written as text and could not be unzipped; they are now written byte for byte.
 - Android: CI signs every debug APK with the same key, so updates install over the previous APK without losing saved data.
+- Web and phone apps: DEMO mode no longer uploads anything; uploading needs LIVE mode and a server.
+- Pilot API: a bundle with no `name` in `bundle.json` gets the same dataset hash on every upload, reports keep every field after validation in the app, the baseline policy is always run when a subset of policies is chosen (`history_replay` without a `dispatch_log` is a 422), and pruning old uploads keeps any bundle a waiting run still needs.
+
+### Docs
+- README: the live web app at https://logsim-mu.vercel.app, DEMO and LIVE modes, `LOGSIM_CORS_ORIGINS`, where to download the debug APK and unsigned IPA, and the server's upload and run limits.
 
 ### Added
 - **Web app** (`frontend/`, Vite + React + TypeScript + Tailwind, installable PWA): DEMO mode opens the committed example report offline; LIVE mode uploads your bundle to your own logsim server, shows run progress, a per-scenario dashboard (on-time rate, cost per return now and after, recommended policy, uplift with 95 % CI), the full report with JSON, Markdown and PDF export, a reproducibility panel with every hash, on-device history, the blank template and the licenses. LIVE servers must be https (http only for localhost). See [frontend/README.md](frontend/README.md).
