@@ -4,13 +4,17 @@ One React + TypeScript codebase for the web (installable PWA, deployed on Vercel
 Android and iPhone apps. The app never computes a KPI, an interval or a recommendation itself: it shows the
 numbers in `pilot_report.json` as the engine wrote them.
 
+**Live:** <https://logsim-mu.vercel.app> (deployed from `main`; see [Deploy on Vercel](#deploy-on-vercel)).
+
 ## Modes
 
 - **DEMO**: opens the committed example report (`examples/byod_template/example_report`), bundled into the app.
   Works offline on first launch and sends nothing anywhere.
 - **LIVE**: you enter your own logsim server. The app uploads your bundle zip, starts `evaluate`, shows progress,
   then the dashboard and the full report. The server must be `https://`; `http://` is accepted only for
-  `localhost` / `127.0.0.1` while you test.
+  `localhost` / `127.0.0.1` while you test. Nothing is uploaded until you pick LIVE and enter a server.
+- Every run includes the baseline policy (`current_replay`, or `history_replay` when the bundle has a
+  `dispatch_log`), because each result is a comparison against it. The app and the server both add it.
 
 ## Run it
 
@@ -50,15 +54,27 @@ npm run audit            # npm audit, runtime packages, high and critical
   inline scripts, no `eval`), HSTS, `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy: no-referrer` and a
   Permissions-Policy that turns off camera, microphone, location and payments. `index.html` carries the same
   CSP for the mobile shells.
-- **Server side** (see `docs/api.md`): zip size, entry and unpacked-size limits, only known file names, no
-  paths, symlinks or encrypted entries, random ids checked before use, capped seeds and queue, and CORS only
-  for the origins you list.
+- **Server side** (see `docs/api.md`): uploads are capped at 10 MB zipped, 60 MB unpacked and 32 entries;
+  only known table file names are accepted, with no paths, symlinks or encrypted entries; ids are random and
+  checked before use; a run takes 2 to 20 seeds, one run works at a time and at most 4 wait (the rest get
+  429); the newest 32 uploads and 32 reports are kept, and an upload a waiting run still needs is never
+  pruned. CORS is off unless `LOGSIM_CORS_ORIGINS` lists the app's origin, for example
+  `LOGSIM_CORS_ORIGINS=https://logsim-mu.vercel.app`.
 - **On device:** the server address and the last 10 reports, in local storage. History → "Clear everything"
   removes them.
 
+## Get the phone builds
+
+1. Open the [`app` workflow runs](https://github.com/apchow/logsim/actions/workflows/app.yml?query=branch%3Amain)
+   and pick the newest green run on `main` (you need to be signed in to GitHub to download artifacts).
+2. Under **Artifacts**, download `logsim-android-debug-apk` or `logsim-ios-unsigned-ipa`. Artifacts are kept
+   for 30 days; any later push to `main` makes new ones.
+3. Unzip it and check the file against `SHA256SUMS` (`sha256sum -c SHA256SUMS`, or
+   `shasum -a 256 -c SHA256SUMS` on a Mac).
+
 ## Android (unofficial debug APK)
 
-Not for the Play Store: the APK is signed with the standard debug key, so it installs by hand only
+Not for the Play Store: the APK is signed with a debug key, so it installs by hand only
 ("install unknown apps" must be allowed for the app you open it from). Each CI run uploads it as the
 `logsim-android-debug-apk` artifact with its SHA-256. CI keeps one debug signing key across runs, so a newer
 APK installs over an older one and keeps your saved servers and history. (APKs built before this change were
@@ -92,9 +108,14 @@ history in the app's own storage, exports through the share sheet, PDF export we
 
 ## Deploy on Vercel
 
-Create a Vercel project from this repository with **Root Directory** set to `frontend` (framework: Vite). The
-build command, output folder and security headers come from `frontend/vercel.json`. Then start your API with
-`LOGSIM_CORS_ORIGINS=https://<your-project>.vercel.app`.
+The hosted app at <https://logsim-mu.vercel.app> is a Vercel project linked to this repository with
+**Root Directory** `frontend` (framework: Vite). Every push to `main` deploys production, and every pull
+request gets its own preview link in a Vercel comment. The build command (`npm ci`, `npm run build`), the
+`dist/` output and the security headers come from `frontend/vercel.json`.
+
+To host your own copy, create a Vercel project from your fork with the same Root Directory, then start your
+API with `LOGSIM_CORS_ORIGINS=https://<your-project>.vercel.app`. The web app is static: it holds no secrets
+and needs no environment variables.
 
 ## License
 

@@ -8,6 +8,22 @@ Research-grade simulator for backtesting AI, optimization and rule-based policie
 
 **Test dispatch rules on your own network:** `uv run logisticsbt evaluate --bundle your_data/` ([format](docs/bring-your-own-data.md), [example report](examples/byod_template/example_report/pilot_report.md)). For a hands-on pilot or a commercial license, see [docs/business/PILOT.md](docs/business/PILOT.md) and [COMMERCIAL-LICENSE.md](COMMERCIAL-LICENSE.md).
 
+## Apps: web, Android and iPhone
+
+**Live web app: <https://logsim-mu.vercel.app>** (installable PWA). One codebase in [`frontend/`](frontend/README.md) also builds the phone apps.
+
+- **DEMO** opens the committed example report, works offline and sends nothing anywhere.
+- **LIVE** talks to *your own* logsim API server: it uploads your bundle zip, runs `evaluate` and shows the dashboard and the full report. The app computes no numbers itself; everything comes from the engine with its hashes.
+- **Android (unofficial debug APK)** and **iPhone (unofficial unsigned IPA)**: no store builds. Download them from the latest green run of the [`app` workflow](https://github.com/apchow/logsim/actions/workflows/app.yml) on `main`, under **Artifacts** (`logsim-android-debug-apk`, `logsim-ios-unsigned-ipa`, each with a `SHA256SUMS` file; kept for 30 days). The IPA must be re-signed with your own Apple certificate before it installs.
+
+To use LIVE mode from the hosted web app, start your API with the app's address allowed and serve it over https:
+
+```bash
+LOGSIM_CORS_ORIGINS=https://logsim-mu.vercel.app uv run uvicorn app.api.main:app --port 8000
+```
+
+LIVE servers must be `https://` (plain `http://` only for `localhost` in the web app). Upload and run limits, headers and on-device storage are listed under [Security in frontend/README.md](frontend/README.md#security).
+
 ## Capabilities
 
 - **Discrete-Event Engine (`SimPy`)**: Models reverse pickup vehicles, multi-stop pickup tours refined via nearest-neighbor + **2-opt local optimization**, driver Hours-of-Service (HOS), hub dock bays, inspection/grading pickers, sortation robots, quarantine/restock/refurbishment inventory, stockouts, load-weighted emissions, and 20 immutable time-ordered event types.
