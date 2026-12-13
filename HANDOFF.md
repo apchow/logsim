@@ -7,7 +7,7 @@ _Update this file at the end of every working session. Newest state first; keep 
 ## State
 
 logsim is a SimPy reverse-logistics simulator with nine dispatch policies, a CLI, a FastAPI service, a stdio
-MCP server and a Gradio UI. It ships with synthetic data, and `logisticsbt evaluate` runs it on a company's own network.
+MCP server and a Streamlit dashboard. It ships with synthetic data, and `logisticsbt evaluate` runs it on a company's own network.
 Version 0.2.0. Dual-licensed: AGPL-3.0-or-later or commercial.
 
 | Area | Status | Evidence |
@@ -16,7 +16,7 @@ Version 0.2.0. Dual-licensed: AGPL-3.0-or-later or commercial.
 | Data hygiene | `data/synthetic/` untracked; seed reproduces identical content | `uv run logisticsbt verify-data` vs `data/expected_hashes.json` |
 | Simulator validation | 38/39 checks pass, 1 documented limitation (HOS under mid-route disruptions) | `docs/validation.md` (regenerate: `uv run python -m app.validation`) |
 | Benchmark | 9 policies × 3 scenarios × 20 seeds, CIs, hashes | `docs/results/benchmark.md` (regenerate: `uv run logisticsbt benchmark`) |
-| API/MCP/Gradio drift | Tests fail if code and docs disagree | `docs/contracts/*.json`, `tests/test_contracts.py`, `tests/test_smoke_servers.py` |
+| API/MCP drift | Tests fail if code and docs disagree | `docs/contracts/*.json`, `tests/test_contracts.py`, `tests/test_smoke_servers.py` |
 | Licensing | AGPL-3.0 `LICENSE` (verbatim from gnu.org, sha256 `0d96a4ff…`) + `COMMERCIAL-LICENSE.md` + `CLA.md`; CI `cla` job enforces the CLA on outside PRs | `.github/workflows/cla.yml` |
 | Bring your own data | `logisticsbt evaluate --bundle DIR` writes a reproducible pilot report; optional `dispatch_log.csv` makes the baseline a replay of the company's own decisions (`history_replay`, with fidelity), `bundle.json` `cost_rates` sets their cost rates, `--annual-orders` adds a yearly impact projection | `docs/bring-your-own-data.md`, `examples/byod_template/`, `tests/test_bundle_evaluate.py` |
 | Business kit | Pilot scope, pricing **hypotheses**, outreach templates (nothing sent) | `docs/business/` |
@@ -26,15 +26,15 @@ Version 0.2.0. Dual-licensed: AGPL-3.0-or-later or commercial.
 
 ```bash
 uv sync --extra dev                      # needs download.pytorch.org + download-r2.pytorch.org reachable (CPU torch)
-uv run pytest                            # ~1 min; includes live API / MCP / Gradio smoke tests
+uv run pytest                            # ~1 min; includes live API / MCP / dashboard smoke tests
 uv run ruff check app tests && uv run mypy app
 uv run logisticsbt verify-data           # data reproducibility
 uv run python -m app.validation --check  # validation page is current
-uv run python -m app.contracts --check   # REST/MCP/Gradio contracts match docs
+uv run python -m app.contracts --check   # REST/MCP contracts match docs
 uv run logisticsbt benchmark --verify    # ~3 min; regenerates and compares hashes
 ```
 
-When you intentionally change an endpoint, MCP tool or Gradio handler: edit `docs/api.md`, then
+When you intentionally change an endpoint, MCP tool or dashboard view: edit `docs/api.md`, then
 `uv run python -m app.contracts`. When you intentionally change engine behaviour: `uv run python -m app.validation`
 and, if results move, `uv run logisticsbt benchmark` (commit the new `docs/results/*`).
 
@@ -81,7 +81,7 @@ and, if results move, `uv run logisticsbt benchmark` (commit the new `docs/resul
 ## Environment notes
 
 - Dev sandbox blocks `download.pytorch.org` / `download-r2.pytorch.org` by default; they were allow-listed for this session via an
-  environment named `logsim`. Gradio telemetry hosts (`huggingface.co`, `api.gradio.app`) stay blocked and are harmless.
+  environment named `logsim`.
 - `www.gnu.org` was allow-listed (for the license text); its connection sometimes resets, so retry.
 - `UV_NATIVE_TLS` deprecation warning on every `uv run` is environmental, not from the repo.
 - `ingest` no longer dirties git: `data/synthetic/` is ignored.

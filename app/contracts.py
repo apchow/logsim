@@ -1,4 +1,4 @@
-"""Machine-readable public contracts (REST, MCP, Gradio) and drift detection against the docs.
+"""Machine-readable public contracts (REST, MCP) and drift detection against the docs.
 
 `python -m app.contracts` rewrites docs/contracts/*.json. `tests/test_contracts.py` fails whenever the
 live API differs from those snapshots or from the prose in docs/api.md, README.md and
@@ -43,21 +43,10 @@ def mcp_contract() -> list[dict[str, Any]]:
     )
 
 
-def gradio_contract() -> dict[str, list[str]]:
-    """Named Gradio endpoints and their parameter names (labels are UI text, so not included)."""
-    from app.dashboard.gradio_app import build_demo
-
-    info = build_demo().get_api_info()["named_endpoints"]
-    return {
-        name: [p["parameter_name"] for p in spec["parameters"]] for name, spec in sorted(info.items())
-    }
-
-
 def collect() -> dict[str, Any]:
     return {
         "openapi.json": api_contract(),
         "mcp_tools.json": mcp_contract(),
-        "gradio_endpoints.json": gradio_contract(),
     }
 
 

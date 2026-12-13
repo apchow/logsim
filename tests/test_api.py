@@ -1,4 +1,4 @@
-"""FastAPI service and Gradio UI smoke tests."""
+"""FastAPI service and dashboard analyst smoke tests."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import pandas as pd
 from fastapi.testclient import TestClient
 
 from app.api.main import app
-from app.dashboard.gradio_app import _load_experiment_view, build_demo
+from app.dashboard import insights
 from app.evaluation.ai_analyst import analyze_experiment_with_gemini
 
 client = TestClient(app)
@@ -27,10 +27,10 @@ def test_api_health_policies_and_scenarios() -> None:
     assert len(r_scn.json()) >= 3
 
 
-def test_gradio_demo_and_analyst_fallback(monkeypatch) -> None:
+def test_dashboard_analyst_falls_back_offline(monkeypatch) -> None:
     monkeypatch.setattr("app.evaluation.ai_analyst._load_api_key", lambda: None)
-    demo = build_demo()
-    assert demo is not None
+    # nothing listens on port 9, so the API call fails at once and the local path answers
+    monkeypatch.setattr(insights, "API_BASE_URL", "http://127.0.0.1:9")
 
     df = pd.DataFrame(
         [
@@ -67,5 +67,8 @@ def test_gradio_demo_and_analyst_fallback(monkeypatch) -> None:
     res = analyze_experiment_with_gemini("test_exp", df, baseline_policy_id="current_replay")
     assert "markdown" in res and "ortools_optimizer" in res["markdown"]
 
-    view = _load_experiment_view(None, None)
-    assert len(view) == 13
+    md = insights.ask_ai_analyst("test_exp", "current_replay", "", df)
+    assert md.startswith("*Source:") and "ortools_optimizer" in md
+    assert insights.ask_ai_analyst(None, None, "", df) == "Select an experiment first."
+    empty = insights.local_deterministic_analysis("none_exp", "current_replay", pd.DataFrame(), note="t")
+    assert "No runs found" in empty

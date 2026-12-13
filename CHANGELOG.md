@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Security
+- orjson is no longer installed. Its four advisories (PYSEC-2026-4403 to 4406) have no fixed release, and it only came in through Gradio, so the Gradio dashboard is removed. pip-audit in CI now checks every locked dependency, extras included, with no ignored advisories, and CI installs exactly the locked versions (`uv sync --locked`).
+
+### Changed
+- The Streamlit dashboard (`uv run streamlit run app/dashboard/main.py`, port 8501) is now the only dashboard. It gains an **AI Analyst & API Health** tab with the analyst (API, then Gemini, then the offline deterministic summary) and the API health and route matrix check that were in the Gradio UI. Docker Compose runs it on port 8501.
+
 ### Fixed
 - Phone apps: the blank template and example bundle ZIPs shared from the Android and iPhone apps were written as text and could not be unzipped; they are now written byte for byte.
 - Android: CI signs every debug APK with the same key, so updates install over the previous APK without losing saved data.

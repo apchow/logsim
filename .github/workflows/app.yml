@@ -149,7 +149,7 @@ jobs:
       - uses: astral-sh/setup-uv@v3
         with:
           python-version: "3.12"
-      - run: uv sync
+      - run: uv sync --locked
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -180,13 +180,10 @@ jobs:
           python-version: "3.12"
       - name: Bandit (Python static analysis, medium and high)
         run: uvx bandit -r app -ll
-      - name: pip-audit (locked Python dependencies)
-        # orjson 3.13.0: advisories with no fixed release yet (transitive, via gradio). Remove once one ships.
+      - name: pip-audit (locked Python dependencies, no ignored advisories)
         run: |
-          uv export --frozen --extra dev --no-hashes --no-emit-project > /tmp/requirements.txt
-          uvx pip-audit -r /tmp/requirements.txt --disable-pip --no-deps \
-            --ignore-vuln PYSEC-2026-4403 --ignore-vuln PYSEC-2026-4404 \
-            --ignore-vuln PYSEC-2026-4405 --ignore-vuln PYSEC-2026-4406
+          uv export --frozen --all-extras --no-hashes --no-emit-project > /tmp/requirements.txt
+          uvx pip-audit -r /tmp/requirements.txt --disable-pip --no-deps
       - uses: actions/setup-node@v4
         with:
           node-version: 24

@@ -1,4 +1,4 @@
-"""Public interfaces (REST, MCP, Gradio) must match their committed snapshots and the prose docs."""
+"""Public interfaces (REST, MCP) must match their committed snapshots and the prose docs."""
 
 from __future__ import annotations
 

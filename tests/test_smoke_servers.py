@@ -1,4 +1,4 @@
-"""Boot the real REST server, MCP stdio server and Gradio UI and hit them (what CI calls 'smoke')."""
+"""Boot the real REST server and MCP stdio server, and run the Streamlit dashboard (what CI calls 'smoke')."""
 
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ import pytest
 from app import contracts
 
 ROOT = Path(__file__).resolve().parents[1]
-ENV = {**os.environ, "GRADIO_ANALYTICS_ENABLED": "False", "PYTHONUNBUFFERED": "1"}
+ENV = {**os.environ, "PYTHONUNBUFFERED": "1"}
 
 
 def _free_port() -> int:
@@ -95,23 +95,44 @@ def test_mcp_stdio_server_lists_and_calls_documented_tools() -> None:
     assert "distances_km" in text, text[:300]
 
 
-def test_gradio_ui_launches_and_exposes_committed_endpoints() -> None:
-    from gradio_client import Client
+def test_streamlit_dashboard_renders_every_tab(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from streamlit.testing.v1 import AppTest
 
-    from app.dashboard.gradio_app import build_demo
+    import app.config
+    from app.config import AppSettings
+    from app.data.synthetic import generate_synthetic_dataset
+    from app.experiments.runner import run_backtest_suite
+    from app.experiments.scenarios import load_scenarios
 
-    os.environ["GRADIO_ANALYTICS_ENABLED"] = "False"
-    demo = build_demo()
-    port = _free_port()
-    demo.launch(server_name="127.0.0.1", server_port=port, prevent_thread_lock=True, quiet=True)
-    try:
-        assert httpx.get(f"http://127.0.0.1:{port}/", timeout=10).status_code == 200
-        api = Client(f"http://127.0.0.1:{port}", verbose=False).view_api(return_format="dict")
-        live = {
-            name: [p["parameter_name"] for p in spec["parameters"]]
-            for name, spec in sorted(api["named_endpoints"].items())
-        }
-        committed = json.loads((contracts.CONTRACT_DIR / "gradio_endpoints.json").read_text(encoding="utf-8"))
-        assert live == committed
-    finally:
-        demo.close()
+    settings = AppSettings(artifacts_dir=tmp_path / "artifacts", duckdb_path=tmp_path / "registry.duckdb")
+    monkeypatch.setattr(app.config, "load_app_settings", lambda *a, **k: settings)
+    monkeypatch.setattr("app.evaluation.ai_analyst._load_api_key", lambda: None)
+    monkeypatch.setattr("app.dashboard.insights.API_BASE_URL", "http://127.0.0.1:9")
+    script = str(ROOT / "app" / "dashboard" / "main.py")
+
+    empty = AppTest.from_file(script, default_timeout=120).run()
+    assert not empty.exception
+    assert any("No backtest runs recorded yet" in i.value for i in empty.info)
+
+    scenario = next(iter(load_scenarios().values()))
+    run_backtest_suite(
+        dataset=generate_synthetic_dataset(seed=42),
+        scenarios=[scenario],
+        policy_ids=["current_replay", "greedy_cost"],
+        seeds=[1, 2],
+        settings=settings,
+        experiment_name="smoke_dashboard",
+    )
+    at = AppTest.from_file(script, default_timeout=120).run()
+    assert not at.exception
+    assert [t.label for t in at.tabs] == [
+        "Policy Comparison",
+        "Scenario Breakdown",
+        "Run Drill-Down & Events",
+        "Exports & Reports",
+        "AI Analyst & API Health",
+    ]
+    analyze = next(b for b in at.button if b.label == "Analyze Results with Gemini API")
+    analyze.click().run()
+    assert not at.exception
+    assert any("deterministic_fallback" in m.value for m in at.markdown)
