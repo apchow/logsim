@@ -215,14 +215,18 @@ def run_grid(
     ppo_path: Path,
     progress: bool = True,
     policy_factory: Callable[[str, str], BasePolicy | None] | None = None,
+    on_run: Callable[[int, int], None] | None = None,
 ) -> pd.DataFrame:
     """Run every (seed, scenario, policy) episode; one KPI row per run.
 
     For a given seed every policy sees the same dataset and simulator RNG stream (paired design).
     ``policy_factory(policy_id, scenario_id)`` may build a policy the registry can't (e.g. a replay of a
     company's own dispatch log); returning None falls back to the registry.
+    ``on_run(done, total)`` is called after each finished episode (progress reporting only; it never
+    changes what is simulated).
     """
     rows: list[dict[str, Any]] = []
+    total = len(seeds) * len(scenarios) * len(policies)
     for i, seed in enumerate(seeds, start=1):
         ds = dataset_for(seed)
         for scenario in scenarios:
@@ -240,6 +244,8 @@ def run_grid(
                     persist_events_to_db=False,
                 )
                 rows.append(run.metrics.model_dump(mode="json"))
+                if on_run is not None:
+                    on_run(len(rows), total)
         if progress:
             print(f"  seed {seed} done ({i}/{len(seeds)})", flush=True)
     return pd.DataFrame(rows)
