@@ -1,9 +1,8 @@
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 
 const committed = JSON.parse(
-  readFileSync(join(__dirname, "../../examples/byod_template/example_report/pilot_report.json"), "utf-8"),
+  readFileSync(new URL("../../examples/byod_template/example_report/pilot_report.json", import.meta.url), "utf-8"),
 );
 
 test("DEMO mode opens the bundled example report with no server", async ({ page }) => {
