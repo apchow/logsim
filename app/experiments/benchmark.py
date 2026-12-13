@@ -34,6 +34,7 @@ from app.evaluation.statistics import compare_policies_paired
 from app.experiments.registry import resolve_git_commit, resolve_git_dirty, resolve_lock_hash
 from app.experiments.runner import run_single_episode
 from app.experiments.scenarios import load_scenarios
+from app.policies.base import BasePolicy
 from app.policies.registry import available_policy_ids, build_policy
 
 DEFAULT_SCENARIOS = ("baseline_normal", "peak_surge_breakdown", "storm_tight_sla")
@@ -213,17 +214,21 @@ def run_grid(
     settings: AppSettings,
     ppo_path: Path,
     progress: bool = True,
+    policy_factory: Callable[[str, str], BasePolicy | None] | None = None,
 ) -> pd.DataFrame:
     """Run every (seed, scenario, policy) episode; one KPI row per run.
 
     For a given seed every policy sees the same dataset and simulator RNG stream (paired design).
+    ``policy_factory(policy_id, scenario_id)`` may build a policy the registry can't (e.g. a replay of a
+    company's own dispatch log); returning None falls back to the registry.
     """
     rows: list[dict[str, Any]] = []
     for i, seed in enumerate(seeds, start=1):
         ds = dataset_for(seed)
         for scenario in scenarios:
             for pid in policies:
-                policy = build_policy(pid, ppo_model_path=ppo_path)
+                custom = policy_factory(pid, scenario.scenario_id) if policy_factory else None
+                policy = custom if custom is not None else build_policy(pid, ppo_model_path=ppo_path)
                 run = run_single_episode(
                     dataset=ds,
                     scenario=scenario,

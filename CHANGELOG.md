@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- `evaluate --annual-orders N` (plus `--currency`, `--currency-per-cost-unit`, `--value-per-on-time-order`) adds a **Projected annual impact** section to the pilot report: the recommended switch per scenario, cost per return now and after, and yearly cost saved and extra on-time returns with 95 % intervals. It is computed from the paired comparisons, so the hashes and `--verify` are unchanged.
+- `dispatch_log.csv` in a bundle adds the `history_replay` baseline: a replay of the company's own recorded decisions (logged vehicle at the logged time, waiting when the simulated vehicle can't legally take it). It becomes the baseline automatically. Replay fidelity per scenario goes in the report, and the log's hash in the config hash. Replaying a recorded run reproduces it exactly (tested).
+- `bundle.json` `cost_rates`: a company's own late, unserved, overflow, holding, stockout, violation and empty-mile rates replace the simulator's assumed ones. They are validated, included in the config hash, and each rate is marked `(yours)` or `(assumed)` in the report.
+
+### Changed
+- The recommended policy in pilot findings now excludes policies with hard-constraint violations. The committed example's findings are unchanged.
+- `examples/README.md` explains that `examples/demo/` is an ingestion fixture (outbound-shaped). Use `byod_template/` for evaluations.
+
 ## 0.2.0 (2026-12-10)
 
 First public, licensed release: from an MVP to a reproducible research tool with a business track.

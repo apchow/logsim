@@ -18,7 +18,7 @@ Version 0.2.0. Dual-licensed: AGPL-3.0-or-later or commercial.
 | Benchmark | 9 policies × 3 scenarios × 20 seeds, CIs, hashes | `docs/results/benchmark.md` (regenerate: `uv run logisticsbt benchmark`) |
 | API/MCP/Gradio drift | Tests fail if code and docs disagree | `docs/contracts/*.json`, `tests/test_contracts.py`, `tests/test_smoke_servers.py` |
 | Licensing | AGPL-3.0 `LICENSE` (verbatim from gnu.org, sha256 `0d96a4ff…`) + `COMMERCIAL-LICENSE.md` + `CLA.md`; CI `cla` job enforces the CLA on outside PRs | `.github/workflows/cla.yml` |
-| Bring your own data | `logisticsbt evaluate --bundle DIR` writes a reproducible pilot report | `docs/bring-your-own-data.md`, `examples/byod_template/`, `tests/test_bundle_evaluate.py` |
+| Bring your own data | `logisticsbt evaluate --bundle DIR` writes a reproducible pilot report; optional `dispatch_log.csv` makes the baseline a replay of the company's own decisions (`history_replay`, with fidelity), `bundle.json` `cost_rates` sets their cost rates, `--annual-orders` adds a yearly impact projection | `docs/bring-your-own-data.md`, `examples/byod_template/`, `tests/test_bundle_evaluate.py` |
 | Business kit | Pilot scope, pricing **hypotheses**, outreach templates (nothing sent) | `docs/business/` |
 | Game | "Dispatch Desk" in the private repo `apchow/logsim-dispatch` (draft PR #1); pins logsim `e946825` | that repo's README |
 
@@ -74,7 +74,9 @@ and, if results move, `uv run logisticsbt benchmark` (commit the new `docs/resul
 10. **Pricing is untested.** `docs/business/PRICING.md` figures are effort-based hypotheses, not market data.
     Record quotes and responses from the first discovery calls and revise them.
 11. **`examples/demo/` is outbound-shaped** (depot → customer, 2-hour windows), so every policy scores 0 % on time on
-    it. Use `examples/byod_template/` for returns. Either convert the demo to a returns network or delete it.
+    it. It is now labelled as an ingestion-format fixture (`examples/README.md`); evaluations use
+    `examples/byod_template/`. Two tests depend on its exact contents (100 orders, snapshot hashes), so converting it
+    to a returns network means updating those tests too.
 
 ## Environment notes
 
