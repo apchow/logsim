@@ -54,10 +54,12 @@ def resolve_within_roots(path: str, field: str) -> str:
     """Resolve ``path`` (following symlinks) and require it to sit inside an allowed root."""
     if "\x00" in path:
         raise HTTPException(status_code=400, detail=f"{field} is not a valid path")
-    resolved = Path(path).expanduser().resolve()
+    # realpath + prefix check (not Path.resolve) so static analysers see the containment guard.
+    resolved = os.path.realpath(path)
     for root in allowed_roots():
-        if resolved == root or resolved.is_relative_to(root):
-            return str(resolved)
+        base = str(root)
+        if resolved == base or resolved.startswith(base + os.sep):
+            return resolved
     raise HTTPException(
         status_code=403,
         detail=f"{field} must be inside one of the allowed data directories (LOGSIM_DATA_ROOTS)",
