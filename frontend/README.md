@@ -75,6 +75,19 @@ server of its own), no clear-text traffic and no user-added certificate authorit
 saved servers and reports, exports go through the share sheet from the app's cache folder only, and the
 only permission is internet access. PDF export is web only.
 
+## iPhone (unofficial unsigned IPA)
+
+Not for the App Store or TestFlight. CI builds the app on macOS without code signing and uploads
+`logsim-ios-unsigned-ipa` with its SHA-256. An unsigned IPA does not install on an iPhone as is: it has to be
+re-signed with your own Apple certificate and provisioning profile first (for example with Xcode and a free
+or paid Apple developer account, or a re-signing tool).
+
+To build it yourself on a Mac with Xcode and Node 24: `npm ci && npm run ios:sync`, then open
+`ios/App/App.xcodeproj`, pick your team and run it on your phone.
+
+The same rules as Android apply: https-only LIVE servers (App Transport Security stays on), settings and
+history in the app's own storage, exports through the share sheet, PDF export web only.
+
 ## Deploy on Vercel
 
 Create a Vercel project from this repository with **Root Directory** set to `frontend` (framework: Vite). The

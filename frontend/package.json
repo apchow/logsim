@@ -15,12 +15,14 @@
     "e2e": "playwright test",
     "audit": "npm audit --audit-level=moderate",
     "cap:sync": "npm run build && cap sync",
-    "android:apk": "npm run build && cap sync android && cd android && ./gradlew assembleDebug"
+    "android:apk": "npm run build && cap sync android && cd android && ./gradlew assembleDebug",
+    "ios:sync": "npm run build && cap sync ios"
   },
   "dependencies": {
     "@capacitor/android": "^9.2.0",
     "@capacitor/core": "^9.2.0",
     "@capacitor/filesystem": "^9.0.0",
+    "@capacitor/ios": "^9.2.0",
     "@capacitor/preferences": "^9.0.2",
     "@capacitor/share": "^9.0.2",
     "@capacitor/splash-screen": "^9.0.2",
