@@ -276,17 +276,32 @@ _lock = threading.Lock()
 _executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="logsim-evaluate")
 
 
+def _safe_id(value: str) -> str:
+    """A 32-hex id rebuilt from its parsed value, so no request text ever reaches a path."""
+    if not _ID.fullmatch(value):
+        raise HTTPException(status_code=404, detail="unknown id")
+    return uuid.UUID(hex=value).hex
+
+
+def _child_dir(kind: str, value: str) -> Path:
+    root = (storage_root() / kind).resolve()
+    path = (root / _safe_id(value)).resolve()
+    if path.parent != root:
+        raise HTTPException(status_code=404, detail="unknown id")
+    return path
+
+
 def _bundle_dir(bundle_id: str) -> Path:
     if bundle_id == "example":
         return EXAMPLE_BUNDLE
-    path = storage_root() / "bundles" / bundle_id
+    path = _child_dir("bundles", bundle_id)
     if not path.is_dir():
         raise HTTPException(status_code=404, detail="unknown bundle_id; upload the zip again")
     return path
 
 
 def _eval_dir(evaluation_id: str) -> Path:
-    return storage_root() / "evaluations" / evaluation_id
+    return _child_dir("evaluations", evaluation_id)
 
 
 def _run(job: Evaluation, req: EvaluationRequest, bundle_dir: Path) -> None:
@@ -371,7 +386,7 @@ def start_evaluation(req: EvaluationRequest) -> dict[str, Any]:
 
 
 def _job(evaluation_id: str) -> Evaluation:
-    if not _ID.match(evaluation_id) or evaluation_id not in _jobs:
+    if not _ID.fullmatch(evaluation_id) or evaluation_id not in _jobs:
         raise HTTPException(status_code=404, detail="unknown evaluation id")
     return _jobs[evaluation_id]
 
@@ -386,7 +401,7 @@ def _report_file(evaluation_id: str, name: str) -> Path:
     job = _job(evaluation_id)
     if job.state != "done":
         raise HTTPException(status_code=409, detail=f"the evaluation is {job.state}")
-    return _eval_dir(evaluation_id) / name
+    return _eval_dir(job.evaluation_id) / name
 
 
 @router.get("/evaluations/{evaluation_id}/report.json", summary="Pilot report as JSON")
