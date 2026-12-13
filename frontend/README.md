@@ -45,7 +45,7 @@ npm run audit            # npm audit, runtime packages, high and critical
 
 ## Security
 
-- **No secrets in the client.** The app has no API keys and no backend of its own.
+- **No secrets in the client.** The app ships no API keys and has no backend of its own. If your server sets `LOGSIM_API_KEY`, you type the key on the server screen; the app sends it as `X-API-Key` and keeps it in memory only, never in device storage.
 - **Transport:** LIVE servers must be https (except localhost). Requests send no cookies and no referrer, and
   refuse redirects. The service worker caches the app shell only, never API responses.
 - **Untrusted input:** every server response and every stored report is validated with a schema before use.

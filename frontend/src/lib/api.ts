@@ -57,13 +57,27 @@ export interface EvaluationRequest {
 
 const TIMEOUT_MS = 30_000;
 
+// Optional API key for servers started with LOGSIM_API_KEY. Held in memory only: it is never written to
+// device storage, so it has to be entered again after the app restarts.
+let apiKey: string | null = null;
+export function setApiKey(key: string | null): void {
+  const k = key?.trim() ?? "";
+  apiKey = k ? k : null;
+}
+export function hasApiKey(): boolean {
+  return apiKey !== null;
+}
+
 async function call(base: string, path: string, init: RequestInit = {}): Promise<Response> {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
   try {
     // credentials omitted: the server never gets cookies from this app; no-referrer: it never learns where we were.
+    const headers = new Headers(init.headers);
+    if (apiKey) headers.set("X-API-Key", apiKey);
     const res = await fetch(`${base}${path}`, {
       ...init,
+      headers,
       signal: ctrl.signal,
       credentials: "omit",
       referrerPolicy: "no-referrer",
@@ -106,6 +120,21 @@ export async function health(base: string): Promise<void> {
   const res = await call(base, "/health");
   const body = z.object({ status: z.literal("ok") }).safeParse(await res.json());
   if (!body.success) throw new ApiError("That address answered, but it isn't a logsim server.", 200);
+}
+
+/** Checks the key on an endpoint that needs it (/health never does). */
+export async function checkAccess(base: string): Promise<void> {
+  try {
+    await call(base, "/policies");
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 401) {
+      throw new ApiError(
+        apiKey ? "The server didn't accept that API key." : "This server needs an API key (LOGSIM_API_KEY).",
+        401,
+      );
+    }
+    throw e;
+  }
 }
 
 export async function listOptions(base: string): Promise<{ policies: string[]; scenarios: string[] }> {

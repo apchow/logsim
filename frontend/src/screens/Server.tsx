@@ -1,12 +1,13 @@
 import { useState } from "react";
 import { Button, Card, Field, Notice, inputClass } from "../components/ui";
-import { ApiError, health } from "../lib/api";
+import { ApiError, checkAccess, hasApiKey, health, setApiKey } from "../lib/api";
 import { normalizeServerUrl, ServerUrlError } from "../lib/server";
 import { useApp } from "../state";
 
 export function Server() {
   const { server, setServer, setMode, go } = useApp();
   const [value, setValue] = useState(server ?? "");
+  const [key, setKey] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -21,7 +22,10 @@ export function Server() {
     }
     setBusy(true);
     try {
+      setApiKey(key || null);
       await health(url);
+      await checkAccess(url);
+      setKey("");
       setServer(url);
       setMode("live");
       go({ name: "new" });
@@ -56,6 +60,25 @@ export function Server() {
               aria-label="Server address"
             />
           </Field>
+          <Field
+            label="API key (optional)"
+            hint={
+              hasApiKey()
+                ? "A key is set for this session. Enter a new one to replace it."
+                : "Only if the server was started with LOGSIM_API_KEY. Kept in memory only, never saved on this device."
+            }
+          >
+            <input
+              className={inputClass}
+              type="password"
+              autoComplete="off"
+              autoCapitalize="off"
+              spellCheck={false}
+              value={key}
+              onChange={(e) => setKey(e.target.value)}
+              aria-label="API key"
+            />
+          </Field>
           {error ? <Notice tone="error">{error}</Notice> : null}
           <div className="flex flex-wrap gap-2">
             <Button type="submit" disabled={busy}>
@@ -66,6 +89,7 @@ export function Server() {
                 variant="secondary"
                 onClick={() => {
                   setServer(null);
+                  setApiKey(null);
                   setValue("");
                 }}
               >
