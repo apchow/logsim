@@ -24,7 +24,6 @@ export default defineConfig({
       env: {
         LOGSIM_CORS_ORIGINS: `http://localhost:${APP_PORT}`,
         LOGSIM_PILOT_DIR: "artifacts/e2e-pilot",
-        GRADIO_ANALYTICS_ENABLED: "False",
       },
     },
     {

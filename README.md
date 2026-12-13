@@ -58,10 +58,9 @@ Notes (verified by running every command above on a fresh checkout):
 Launch UI, API, and MCP Server:
 
 ```bash
-uv run python -m app.dashboard.gradio_app   # Fast cached Gradio UI at http://127.0.0.1:7860
+uv run streamlit run app/dashboard/main.py   # Dashboard at http://localhost:8501
 uv run uvicorn app.api.main:app --port 8000  # FastAPI REST backend at http://127.0.0.1:8000/docs
 uv run logisticsbt mcp                       # Internal MCP 2.x stdio server (9 typed tools)
-uv run streamlit run app/dashboard/main.py   # Legacy Streamlit view (optional)
 ```
 
 ### Environment Setup (Gemini API Executive Analyst)
@@ -72,7 +71,7 @@ Copy `.env.example` to `.env` (never commit `.env`; it is gitignored) and config
 GEMINI_API_KEY=your-api-key-here
 ```
 
-When set, clicking **Analyze Results with Gemini API** in the Gradio dashboard or calling `POST /analyze` calls the Gemini model named by `GEMINI_MODEL` (default `gemini-2.5-flash`; model IDs are retired over time, so check the [current list](https://ai.google.dev/gemini-api/docs/models)) via `google-genai` under an 8s timeout, automatically falling back to deterministic quantitative KPI narration when offline or unconfigured.
+When set, clicking **Analyze Results with Gemini API** in the dashboard's **AI Analyst & API Health** tab or calling `POST /analyze` calls the Gemini model named by `GEMINI_MODEL` (default `gemini-2.5-flash`; model IDs are retired over time, so check the [current list](https://ai.google.dev/gemini-api/docs/models)) via `google-genai` under an 8s timeout, automatically falling back to deterministic quantitative KPI narration when offline or unconfigured.
 
 Simulator correctness evidence (hand-computed cases, exact optimum, TSPLIB `pr107`, driver Hours-of-Service, and one documented limitation) is on [docs/validation.md](docs/validation.md); regenerate with `uv run python -m app.validation`.
 

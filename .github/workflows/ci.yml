@@ -17,21 +17,19 @@ jobs:
       - uses: astral-sh/setup-uv@v3
         with:
           python-version: "3.12"
-      - name: Install dependencies
-        run: uv sync --extra dev
+      - name: Install dependencies (exactly the locked versions)
+        run: uv sync --locked --extra dev
       - name: Ruff lint & format check
         run: uv run ruff check app tests
       - name: Mypy type check
         run: uv run mypy app
       - name: Data reproducibility (regenerate from seed, compare committed SHA-256)
         run: uv run logisticsbt verify-data
-      - name: Docs drift - REST / MCP / Gradio contracts vs docs/api.md
+      - name: Docs drift - REST / MCP contracts vs docs/api.md
         run: uv run python -m app.contracts --check
       - name: Docs drift - simulator validation page
         run: uv run python -m app.validation --check
-      - name: Pytest suite (includes API, MCP stdio and Gradio smoke tests)
-        env:
-          GRADIO_ANALYTICS_ENABLED: "False"
+      - name: Pytest suite (includes API, MCP stdio and dashboard smoke tests)
         run: uv run pytest
       - name: Installed package works outside the checkout (configs ship in the wheel)
         run: |
@@ -50,7 +48,7 @@ jobs:
       - uses: astral-sh/setup-uv@v3
         with:
           python-version: "3.12"
-      - run: uv sync --extra dev
+      - run: uv sync --locked --extra dev
       - name: Regenerate benchmark and compare hashes with docs/results/benchmark.json
         run: uv run logisticsbt benchmark --verify
       - name: Keep regenerated results for diffing

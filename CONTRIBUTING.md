@@ -17,7 +17,7 @@ CI runs these, and so should you:
 uv run ruff check .
 uv run mypy app
 uv run logisticsbt verify-data            # synthetic data hash
-uv run python -m app.contracts --check    # API / MCP / Gradio match docs/contracts and docs/api.md
+uv run python -m app.contracts --check    # API / MCP match docs/contracts and docs/api.md
 uv run python -m app.validation --check   # docs/validation.md is current and its checks pass
 uv run pytest -q
 ```
@@ -31,7 +31,7 @@ uv run logisticsbt evaluate --bundle examples/byod_template/example \
     --out examples/byod_template/example_report --n-seeds 5
 ```
 
-If you change an **API route, MCP tool or Gradio endpoint**, run `uv run python -m app.contracts` and update the table in `docs/api.md`. The contract tests fail otherwise, by design.
+If you change an **API route or MCP tool**, run `uv run python -m app.contracts` and update the table in `docs/api.md`. The contract tests fail otherwise, by design.
 
 ## Rules
 

@@ -14,12 +14,13 @@ services:
     build: .
     container_name: logisticsbt-dashboard
     ports:
-      - "7860:7860"
       - "8501:8501"
+    environment:
+      - LOGSIM_API_URL=http://api:8000
     volumes:
       - ./artifacts:/app/artifacts
       - ./data:/app/data
       - ./configs:/app/configs
-    command: ["python", "-m", "app.dashboard.gradio_app"]
+    command: ["streamlit", "run", "app/dashboard/main.py", "--server.address", "0.0.0.0", "--server.port", "8501", "--browser.gatherUsageStats", "false"]
     depends_on:
       - api
