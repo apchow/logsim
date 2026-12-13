@@ -1,11 +1,14 @@
+import { lazy, Suspense } from "react";
 import { About, History, Templates } from "./screens/Other";
 import { Dashboard } from "./screens/Dashboard";
 import { Home } from "./screens/Home";
 import { NewRun } from "./screens/NewRun";
 import { Progress } from "./screens/Progress";
-import { Report } from "./screens/Report";
 import { Server } from "./screens/Server";
 import { hrefFor, useApp, type Route } from "./state";
+
+// The report screen carries the Markdown renderer; load it only when a report is opened.
+const Report = lazy(() => import("./screens/Report").then((m) => ({ default: m.Report })));
 
 const NAV: { route: Route; label: string }[] = [
   { route: { name: "home" }, label: "Home" },
@@ -30,7 +33,11 @@ function Screen() {
     case "dashboard":
       return <Dashboard />;
     case "report":
-      return <Report />;
+      return (
+        <Suspense fallback={<p className="p-4 text-sm text-slate-400">Loading the report…</p>}>
+          <Report />
+        </Suspense>
+      );
     case "history":
       return <History />;
     case "templates":

@@ -39,6 +39,5 @@ export default defineConfig({
   build: {
     sourcemap: false,
     target: "es2022",
-    chunkSizeWarningLimit: 900,
   },
 });

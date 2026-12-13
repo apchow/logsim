@@ -13,7 +13,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
     "e2e": "playwright test",
-    "audit": "npm audit --audit-level=high --omit=dev"
+    "audit": "npm audit --audit-level=moderate"
   },
   "dependencies": {
     "fflate": "^0.8.4",
@@ -37,5 +37,11 @@
     "vite": "^8.4.2",
     "vite-plugin-pwa": "^2.0.0",
     "vitest": "^5.1.2"
+  },
+  "overrides": {
+    "workbox-build": {
+      "glob": "^15.0.3",
+      "minimatch": "^11.0.13"
+    }
   }
 }

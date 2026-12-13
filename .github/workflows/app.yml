@@ -33,7 +33,7 @@ jobs:
         run: npm test
       - name: Build
         run: npm run build
-      - name: Dependency audit (runtime packages, high and critical)
+      - name: Dependency audit (all app packages, moderate and above)
         run: npm run audit
       - uses: actions/upload-artifact@v4
         with:
