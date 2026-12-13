@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fixed
+- Phone apps: the blank template and example bundle ZIPs shared from the Android and iPhone apps were written as text and could not be unzipped; they are now written byte for byte.
+- Android: CI signs every debug APK with the same key, so updates install over the previous APK without losing saved data.
+
 ### Added
 - **Web app** (`frontend/`, Vite + React + TypeScript + Tailwind, installable PWA): DEMO mode opens the committed example report offline; LIVE mode uploads your bundle to your own logsim server, shows run progress, a per-scenario dashboard (on-time rate, cost per return now and after, recommended policy, uplift with 95 % CI), the full report with JSON, Markdown and PDF export, a reproducibility panel with every hash, on-device history, the blank template and the licenses. LIVE servers must be https (http only for localhost). See [frontend/README.md](frontend/README.md).
 - **Android app** (unofficial): the web app wrapped with Capacitor; CI builds a debug-signed APK as an artifact (no store build). https-only LIVE servers, no clear-text traffic, no cloud backup, exports through the share sheet, internet as the only permission.

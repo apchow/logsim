@@ -48,7 +48,9 @@ MAX_KEPT_BUNDLES = 32
 MAX_KEPT_EVALUATIONS = 32
 
 TABLE_NAMES = frozenset((*REQUIRED_TABLES, *OPTIONAL_TABLES, "dispatch_log"))
-ALLOWED_FILES = frozenset({f"{t}{ext}" for t in TABLE_NAMES for ext in (".csv", ".parquet")} | {"bundle.json"})
+ALLOWED_FILES = frozenset(
+    {f"{t}{ext}" for t in TABLE_NAMES for ext in (".csv", ".parquet")} | {"bundle.json"}
+)
 _ID = re.compile(r"^[0-9a-f]{32}$")
 # "orders.csv row 4 [quantity]: ...", "orders.csv: row 4 [quantity]: ...", "dispatch_log.csv row 3: ...",
 # "bundle.json: ...", "vehicles: ..."
@@ -100,7 +102,9 @@ def unpack_bundle_zip(data: bytes, dest: Path) -> list[str]:
     with zf:
         infos = zf.infolist()
         if len(infos) > MAX_ENTRIES:
-            raise ZipRejected(f"the zip has {len(infos)} entries; at most {MAX_ENTRIES} are allowed")
+            raise ZipRejected(
+                f"the zip has {len(infos)} entries; at most {MAX_ENTRIES} are allowed"
+            )
         files: list[tuple[zipfile.ZipInfo, PurePosixPath]] = []
         for info in infos:
             path = _member_name(info)
@@ -112,28 +116,40 @@ def unpack_bundle_zip(data: bytes, dest: Path) -> list[str]:
                 continue  # OS metadata (e.g. .DS_Store, __MACOSX/), never read
             files.append((info, path))
         tops = {p.parts[0] for _, p in files if len(p.parts) == 2}
-        if any(len(p.parts) > 2 for _, p in files) or len(tops) > 1 or (tops and any(len(p.parts) == 1 for _, p in files)):
+        if (
+            any(len(p.parts) > 2 for _, p in files)
+            or len(tops) > 1
+            or (tops and any(len(p.parts) == 1 for _, p in files))
+        ):
             raise ZipRejected("put the tables at the top of the zip, or inside one folder")
         names: list[str] = []
         stems: set[str] = set()
         declared = sum(i.file_size for i, _ in files)
         if declared > MAX_UNPACKED_BYTES:
-            raise ZipRejected(f"the unpacked bundle would be {declared} bytes; at most {MAX_UNPACKED_BYTES}")
+            raise ZipRejected(
+                f"the unpacked bundle would be {declared} bytes; at most {MAX_UNPACKED_BYTES}"
+            )
         budget = MAX_UNPACKED_BYTES
         for info, path in files:
             name = path.name
             if name not in ALLOWED_FILES:
-                raise ZipRejected(f"{name!r} is not a bundle file; allowed: {sorted(ALLOWED_FILES)}")
+                raise ZipRejected(
+                    f"{name!r} is not a bundle file; allowed: {sorted(ALLOWED_FILES)}"
+                )
             stem = name.rsplit(".", 1)[0]
             if stem in stems:
-                raise ZipRejected(f"{stem!r} is given more than once (as .csv and .parquet, or twice)")
+                raise ZipRejected(
+                    f"{stem!r} is given more than once (as .csv and .parquet, or twice)"
+                )
             stems.add(stem)
             out = dest / name
             with zf.open(info) as src, out.open("xb") as fh:
                 while chunk := src.read(64 * 1024):
                     budget -= len(chunk)
                     if budget < 0:
-                        raise ZipRejected(f"the unpacked bundle is larger than {MAX_UNPACKED_BYTES} bytes")
+                        raise ZipRejected(
+                            f"the unpacked bundle is larger than {MAX_UNPACKED_BYTES} bytes"
+                        )
                     fh.write(chunk)
             names.append(name)
     if not names:
@@ -155,8 +171,33 @@ def bundle_error_detail(exc: BundleError, base: Path) -> dict[str, Any]:
     return {"file": None, "row": None, "field": None, "message": msg}
 
 
-def _prune(directory: Path, keep: int) -> None:
-    entries = sorted((p for p in directory.iterdir() if p.is_dir() and _ID.match(p.name)), key=lambda p: p.stat().st_mtime)
+UPLOADED_DATASET_ID = "uploaded-bundle"
+
+
+def _dataset_id(bundle_dir: Path) -> str | None:
+    """The loader names a dataset after bundle.json's "name", else after its folder. Uploads live in random
+    folders, so without a name they get one fixed id: the same zip then gives the same dataset and config hashes
+    on every upload, and the upload reply matches the report."""
+    manifest = bundle_dir / "bundle.json"
+    if manifest.is_file():
+        try:
+            name = json.loads(manifest.read_text(encoding="utf-8")).get("name")
+        except (ValueError, AttributeError):
+            name = None
+        if isinstance(name, str) and name.strip():
+            return None
+    return UPLOADED_DATASET_ID
+
+
+def _prune(directory: Path, keep: int, protect: frozenset[str] = frozenset()) -> None:
+    entries = sorted(
+        (
+            p
+            for p in directory.iterdir()
+            if p.is_dir() and _ID.fullmatch(p.name) and p.name not in protect
+        ),
+        key=lambda p: p.stat().st_mtime,
+    )
     for old in entries[: max(0, len(entries) - keep)]:
         shutil.rmtree(old, ignore_errors=True)
 
@@ -176,13 +217,21 @@ async def _read_limited(request: Request, limit: int) -> bytes:
 @router.post(
     "/bundles",
     summary="Upload a bundle zip and validate it",
-    openapi_extra={"requestBody": {"required": True, "content": {"application/zip": {"schema": {"type": "string", "format": "binary"}}}}},
+    openapi_extra={
+        "requestBody": {
+            "required": True,
+            "content": {"application/zip": {"schema": {"type": "string", "format": "binary"}}},
+        }
+    },
 )
 async def upload_bundle(request: Request) -> JSONResponse:
     """Upload your tables as a raw `application/zip` body; returns row counts or a 422 naming the file and row."""
     ctype = request.headers.get("content-type", "").split(";")[0].strip().lower()
     if ctype not in ("application/zip", "application/x-zip-compressed", "application/octet-stream"):
-        raise HTTPException(status_code=415, detail="send the zip as the raw request body with Content-Type: application/zip")
+        raise HTTPException(
+            status_code=415,
+            detail="send the zip as the raw request body with Content-Type: application/zip",
+        )
     data = await _read_limited(request, MAX_ZIP_BYTES)
     root = storage_root() / "bundles"
     root.mkdir(parents=True, exist_ok=True)
@@ -192,19 +241,32 @@ async def upload_bundle(request: Request) -> JSONResponse:
         try:
             files = unpack_bundle_zip(data, work)
         except ZipRejected as exc:
-            raise HTTPException(status_code=422, detail={"file": None, "row": None, "field": None, "message": str(exc)}) from exc
+            raise HTTPException(
+                status_code=422,
+                detail={"file": None, "row": None, "field": None, "message": str(exc)},
+            ) from exc
         try:
-            _, report = load_bundle(work)
+            _, report = load_bundle(work, dataset_id=_dataset_id(work))
         except BundleError as exc:
             raise HTTPException(status_code=422, detail=bundle_error_detail(exc, work)) from exc
         except ValueError as exc:  # strict CSV reader (e.g. duplicate headers)
-            raise HTTPException(status_code=422, detail={"file": None, "row": None, "field": None, "message": str(exc).replace(str(work), "bundle")}) from exc
+            raise HTTPException(
+                status_code=422,
+                detail={
+                    "file": None,
+                    "row": None,
+                    "field": None,
+                    "message": str(exc).replace(str(work), "bundle"),
+                },
+            ) from exc
         final = root / bundle_id
         work.rename(final)
     finally:
         if work.exists():
             shutil.rmtree(work, ignore_errors=True)
-    _prune(root, MAX_KEPT_BUNDLES)
+    with _lock:
+        in_use = frozenset(j.bundle_id for j in _jobs.values() if j.state in ("queued", "running"))
+    _prune(root, MAX_KEPT_BUNDLES, protect=in_use)
     return JSONResponse(
         {
             "bundle_id": bundle_id,
@@ -223,7 +285,9 @@ async def upload_bundle(request: Request) -> JSONResponse:
 
 
 class EvaluationRequest(BaseModel):
-    bundle_id: str = Field(description='An id from POST /bundles, or "example" for the repo\'s example bundle')
+    bundle_id: str = Field(
+        description='An id from POST /bundles, or "example" for the repo\'s example bundle'
+    )
     first_seed: int = Field(default=1, ge=0, le=1_000_000)
     n_seeds: int = Field(default=10, ge=2, le=MAX_SEEDS)
     scenarios: list[str] | None = Field(default=None, max_length=16)
@@ -255,6 +319,7 @@ State = Literal["queued", "running", "done", "failed"]
 @dataclass
 class Evaluation:
     evaluation_id: str
+    bundle_id: str = "example"
     state: State = "queued"
     done_runs: int = 0
     total_runs: int = 0
@@ -304,11 +369,28 @@ def _eval_dir(evaluation_id: str) -> Path:
     return _child_dir("evaluations", evaluation_id)
 
 
+def _has_dispatch_log(bundle_dir: Path) -> bool:
+    return any((bundle_dir / f"dispatch_log.{ext}").is_file() for ext in ("csv", "parquet"))
+
+
+def _plan_policies(req: EvaluationRequest, has_log: bool) -> tuple[tuple[str, ...], str]:
+    """(policies, baseline), the same way the CLI picks them. The baseline is always run: a chosen subset
+    that leaves it out gets it added, since every result is a comparison against it."""
+    from app.experiments.evaluate import DEFAULT_EVAL_POLICIES, HISTORY_REPLAY
+
+    if req.policies:
+        chosen = tuple(dict.fromkeys(req.policies))
+    else:
+        chosen = ((HISTORY_REPLAY,) if has_log else ()) + tuple(DEFAULT_EVAL_POLICIES)
+    baseline = HISTORY_REPLAY if HISTORY_REPLAY in chosen else "current_replay"
+    if baseline not in chosen:
+        chosen = (baseline, *chosen)
+    return chosen, baseline
+
+
 def _run(job: Evaluation, req: EvaluationRequest, bundle_dir: Path) -> None:
     from app.experiments.evaluate import (
-        DEFAULT_EVAL_POLICIES,
         DEFAULT_EVAL_SCENARIOS,
-        HISTORY_REPLAY,
         Economics,
         EvaluateConfig,
         impact_projection,
@@ -319,15 +401,14 @@ def _run(job: Evaluation, req: EvaluationRequest, bundle_dir: Path) -> None:
     out = _eval_dir(job.evaluation_id)
     try:
         job.state = "running"
-        dataset, report = load_bundle(bundle_dir)
-        chosen = tuple(req.policies) if req.policies else DEFAULT_EVAL_POLICIES
-        if report.dispatch_log and not req.policies:
-            chosen = (HISTORY_REPLAY, *chosen)
+        dataset_id = None if req.bundle_id == "example" else _dataset_id(bundle_dir)
+        dataset, report = load_bundle(bundle_dir, dataset_id=dataset_id)
+        chosen, baseline = _plan_policies(req, bool(report.dispatch_log))
         cfg = EvaluateConfig(
             seeds=tuple(range(req.first_seed, req.first_seed + req.n_seeds)),
             scenarios=tuple(req.scenarios) if req.scenarios else DEFAULT_EVAL_SCENARIOS,
             policies=chosen,
-            baseline=HISTORY_REPLAY if HISTORY_REPLAY in chosen else "current_replay",
+            baseline=baseline,
         )
 
         def tick(done: int, total: int) -> None:
@@ -335,7 +416,12 @@ def _run(job: Evaluation, req: EvaluationRequest, bundle_dir: Path) -> None:
 
         result = run_evaluation(dataset, report, cfg, out / "work", progress=False, on_run=tick)
         if req.annual_orders is not None:
-            econ = Economics(req.annual_orders, req.currency, req.currency_per_cost_unit, req.value_per_on_time_order)
+            econ = Economics(
+                req.annual_orders,
+                req.currency,
+                req.currency_per_cost_unit,
+                req.value_per_on_time_order,
+            )
             result["impact"] = impact_projection(result, econ)
         # never reveal server paths to the client
         result["bundle"]["source_dir"] = (
@@ -355,29 +441,36 @@ def _run(job: Evaluation, req: EvaluationRequest, bundle_dir: Path) -> None:
 @router.post("/evaluations", status_code=202, summary="Start a pilot evaluation")
 def start_evaluation(req: EvaluationRequest) -> dict[str, Any]:
     """Start `evaluate` on an uploaded bundle (or "example") in the background; poll GET /evaluations/{id}."""
-    from app.experiments.evaluate import (
-        DEFAULT_EVAL_POLICIES,
-        DEFAULT_EVAL_SCENARIOS,
-        HISTORY_REPLAY,
-    )
+    from app.experiments.evaluate import DEFAULT_EVAL_SCENARIOS, HISTORY_REPLAY
     from app.experiments.scenarios import load_scenarios
     from app.policies.registry import available_policy_ids
 
-    bundle_dir = _bundle_dir(req.bundle_id)
     known_policies = (set(available_policy_ids()) - {"ppo_agent"}) | {HISTORY_REPLAY}
     if req.policies and (bad := sorted(set(req.policies) - known_policies)):
         raise HTTPException(status_code=422, detail=f"unknown or unsupported policies {bad}")
     if req.scenarios and (bad := sorted(set(req.scenarios) - set(load_scenarios()))):
         raise HTTPException(status_code=422, detail=f"unknown scenarios {bad}")
-    n_policies = len(req.policies) if req.policies else len(DEFAULT_EVAL_POLICIES)
-    total = req.n_seeds * len(req.scenarios or DEFAULT_EVAL_SCENARIOS) * n_policies
     with _lock:
+        # Look the bundle up and register the job under the same lock that upload pruning takes, so a queued
+        # job's bundle can't be pruned before it runs.
+        bundle_dir = _bundle_dir(req.bundle_id)
+        has_log = _has_dispatch_log(bundle_dir)
+        if req.policies and HISTORY_REPLAY in req.policies and not has_log:
+            raise HTTPException(
+                status_code=422, detail=f"{HISTORY_REPLAY} needs a dispatch_log table in the bundle"
+            )
+        chosen, _ = _plan_policies(req, has_log)
+        total = req.n_seeds * len(req.scenarios or DEFAULT_EVAL_SCENARIOS) * len(chosen)
         waiting = sum(1 for j in _jobs.values() if j.state in ("queued", "running"))
         if waiting >= MAX_QUEUED:
-            raise HTTPException(status_code=429, detail="the server is busy; try again when a run finishes")
-        job = Evaluation(uuid.uuid4().hex, total_runs=total)
+            raise HTTPException(
+                status_code=429, detail="the server is busy; try again when a run finishes"
+            )
+        job = Evaluation(uuid.uuid4().hex, bundle_id=req.bundle_id, total_runs=total)
         _jobs[job.evaluation_id] = job
-        finished = sorted((j for j in _jobs.values() if j.state in ("done", "failed")), key=lambda j: j.created)
+        finished = sorted(
+            (j for j in _jobs.values() if j.state in ("done", "failed")), key=lambda j: j.created
+        )
         for old in finished[: max(0, len(finished) - MAX_KEPT_EVALUATIONS)]:
             _jobs.pop(old.evaluation_id, None)
             shutil.rmtree(_eval_dir(old.evaluation_id), ignore_errors=True)
@@ -415,4 +508,8 @@ def get_report_json(evaluation_id: str) -> JSONResponse:
 def get_report_md(evaluation_id: str) -> PlainTextResponse:
     """The human-readable pilot report (`text/markdown`)."""
     text = _report_file(evaluation_id, "pilot_report.md").read_text(encoding="utf-8")
-    return PlainTextResponse(text, media_type="text/markdown; charset=utf-8", headers={"X-Content-Type-Options": "nosniff"})
+    return PlainTextResponse(
+        text,
+        media_type="text/markdown; charset=utf-8",
+        headers={"X-Content-Type-Options": "nosniff"},
+    )

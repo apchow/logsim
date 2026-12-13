@@ -69,3 +69,14 @@ describe("dashboard numbers come from the engine, not the app", () => {
     expect(cmd).toContain(`--scenarios ${committed.config.evaluate.scenarios.join(",")}`);
   });
 });
+
+describe("parseReport keeps the whole report", () => {
+  it("keeps fields the screens don't read, so exports can recompute the hashes", () => {
+    const raw = JSON.parse(JSON.stringify(committed)) as Record<string, unknown>;
+    const parsed = parseReport(raw) as unknown as Record<string, unknown>;
+    expect(parsed).toEqual(raw);
+    expect(JSON.stringify(parsed)).toBe(JSON.stringify(raw));
+    expect(parsed).toHaveProperty("results_sha256_by_policy");
+    expect(parsed).toHaveProperty("config.simulation");
+  });
+});

@@ -60,7 +60,9 @@ npm run audit            # npm audit, runtime packages, high and critical
 
 Not for the Play Store: the APK is signed with the standard debug key, so it installs by hand only
 ("install unknown apps" must be allowed for the app you open it from). Each CI run uploads it as the
-`logsim-android-debug-apk` artifact with its SHA-256.
+`logsim-android-debug-apk` artifact with its SHA-256. CI keeps one debug signing key across runs, so a newer
+APK installs over an older one and keeps your saved servers and history. (APKs built before this change were
+signed with a one-off key: uninstall that one once before installing a newer APK.)
 
 To build it yourself you need Node 24, Java 21 and the Android SDK:
 
