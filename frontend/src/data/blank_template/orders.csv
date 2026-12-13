@@ -1,0 +1,1 @@
+order_id,sku_id,quantity,origin_id,destination_hub_id,created_minute,promise_window_start_minute,promise_window_end_minute,return_reason,reported_condition,true_disposition,priority,requires_safety_segregation,cancel_minute

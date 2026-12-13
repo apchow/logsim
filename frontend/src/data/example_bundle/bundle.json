@@ -1,0 +1,5 @@
+{
+  "name": "example_returns_network",
+  "synthetic": true,
+  "generated_by": "logsim synthetic generator, seed=7, orders_per_day=40, horizon_minutes=1440"
+}
