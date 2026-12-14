@@ -70,8 +70,9 @@ def test_bundle_loads_with_its_own_tables_and_inr_rates(name: str) -> None:
 
 def test_scenarios_differ_as_described() -> None:
     normal, festive, high = _stats("normal"), _stats("festive_surge"), _stats("high_rto")
-    assert normal["forward_shipments_in_horizon"] == 3 * 300
-    assert festive["forward_shipments_in_horizon"] == round(300 * (1.0 + 1.8 + 2.2))
+    per_day = SCENARIOS["normal"].forward_per_day
+    assert normal["forward_shipments_in_horizon"] == 3 * per_day
+    assert festive["forward_shipments_in_horizon"] == round(SCENARIOS["festive_surge"].forward_per_day * (1.0 + 1.8 + 2.2))
     assert festive["returns_in_bundle"] > 1.8 * normal["returns_in_bundle"]
     assert high["cod_share"] > normal["cod_share"] + 0.15
     assert high["rto_rate_of_forward_shipments"] > 2 * normal["rto_rate_of_forward_shipments"]
@@ -80,12 +81,12 @@ def test_scenarios_differ_as_described() -> None:
 
 def test_realised_rates_track_the_parameters() -> None:
     """Over a long horizon the generator reproduces its own COD share and RTO rate (the process, not the sample)."""
-    sc = dataclasses.replace(SCENARIOS["normal"], days=40)
+    sc = dataclasses.replace(SCENARIOS["normal"], days=20)
     _, st = generate_returns(sc, seed=1)
     expected_rto = sc.cod_share * (sc.cod_refusal_rate + sc.cod_undeliverable_rate) + (
         1 - sc.cod_share
     ) * sc.prepaid_undeliverable_rate
-    assert st["forward_shipments_in_horizon"] == 40 * 300
+    assert st["forward_shipments_in_horizon"] == 20 * sc.forward_per_day
     assert st["cod_share"] == pytest.approx(sc.cod_share, abs=0.02)
     assert st["rto_rate_of_forward_shipments"] == pytest.approx(expected_rto, abs=0.015)
 

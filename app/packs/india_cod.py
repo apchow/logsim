@@ -89,7 +89,7 @@ SCENARIOS: dict[str, PackScenario] = {
             name="normal",
             description="An ordinary week: a little over half of forward shipments are COD.",
             days=3,
-            forward_per_day=300,
+            forward_per_day=600,
             cod_share=0.55,
             cod_refusal_rate=0.15,
             cod_undeliverable_rate=0.05,
@@ -103,7 +103,7 @@ SCENARIOS: dict[str, PackScenario] = {
                 "impulse orders refused at the door and more customer returns."
             ),
             days=3,
-            forward_per_day=300,
+            forward_per_day=600,
             cod_share=0.62,
             cod_refusal_rate=0.20,
             cod_undeliverable_rate=0.07,
@@ -117,7 +117,7 @@ SCENARIOS: dict[str, PackScenario] = {
                 "A COD-heavy seller in tier-2 and tier-3 pin codes: three quarters COD and a high refusal rate."
             ),
             days=3,
-            forward_per_day=300,
+            forward_per_day=600,
             cod_share=0.75,
             cod_refusal_rate=0.28,
             cod_undeliverable_rate=0.08,
@@ -299,10 +299,14 @@ def generate_returns(scenario: PackScenario, seed: int = DEFAULT_SEED) -> tuple[
     sku_ids = tuple(s[0] for s in _SKUS)
     sku_w = tuple(s[11] for s in _SKUS)
     sku = {s[0]: s for s in _SKUS}
-    dc_of_zone = {z: min(dc_ids, key=lambda d, z=z: (_dist(loc[z], loc[d]), d)) for z in zone_ids}
+
+    def nearest(node: str, candidates: tuple[str, ...]) -> str:
+        return min(candidates, key=lambda c: (_dist(loc[node], loc[c]), c))
 
     def nearest_hub(node: str) -> str:
-        return min(hub_ids, key=lambda h: (_dist(loc[node], loc[h]), h))
+        return nearest(node, hub_ids)
+
+    dc_of_zone = {z: nearest(z, dc_ids) for z in zone_ids}
 
     rto_sla = scenario.rto_sla_hours * 60.0
     lag_reach = max(_RVP_LAG_DAYS)
