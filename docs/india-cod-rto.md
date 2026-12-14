@@ -47,7 +47,7 @@ Each bundle covers 3 days. What came out with seed 7:
 
 ## The synthetic network
 
-Two seller hubs (`RPC-NORTH`, `RPC-SOUTH`), six courier delivery centres (`DC-…`), ten customer areas (`ZN-01` to `ZN-10`), four three-wheelers and three light commercial vehicles, and eight products from a ₹799 skincare kit to a ₹12,999 phone. The bundles are in [`examples/india_cod_rto/`](../examples/india_cod_rto/).
+Two seller hubs (`RPC-NORTH`, `RPC-SOUTH`), six courier delivery centres (`DC-…`), ten customer areas (`ZN-01` to `ZN-10`), four three-wheelers and two light commercial vehicles (six, the most the evaluation lets policies dispatch by default), and eight products from a ₹799 skincare kit to a ₹12,999 phone. The bundles are in [`examples/india_cod_rto/`](../examples/india_cod_rto/).
 
 ## Run it
 

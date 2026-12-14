@@ -11,6 +11,7 @@ import pytest
 from typer.testing import CliRunner
 
 from app.cli.main import app
+from app.config import SimulationSettings
 from app.data.bundle import load_bundle
 from app.domain.entities import NetworkDataset, Scenario
 from app.experiments.evaluate import EvaluateConfig, run_evaluation, verify_pilot
@@ -165,3 +166,10 @@ def test_committed_pack_report_reproduces(name: str, tmp_path: Path) -> None:
     )
     result = run_evaluation(ds, rep, cfg, tmp_path / "w", progress=False)
     assert verify_pilot(result, committed) == []
+
+
+def test_every_pack_vehicle_is_dispatchable(tmp_path: Path) -> None:
+    """The evaluation env only exposes max_vehicles_in_obs vehicles; a bigger fleet would be silently cut."""
+    write_bundle(tmp_path / "normal", SCENARIOS["normal"], 7)
+    ds, _ = load_bundle(tmp_path / "normal")
+    assert len(ds.vehicles) <= SimulationSettings().max_vehicles_in_obs

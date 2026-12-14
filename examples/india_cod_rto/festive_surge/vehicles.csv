@@ -5,4 +5,3 @@ vehicle_id,home_hub_id,capacity_kg,capacity_m3,capacity_units,hazmat_certified,s
 3W-04,RPC-SOUTH,300.0,1.6,45,True,20.0,180.0,3.5,0.03,cal_driver_day
 LCV-01,RPC-NORTH,750.0,3.6,110,True,22.0,260.0,9.0,0.18,cal_driver_day
 LCV-02,RPC-SOUTH,750.0,3.6,110,True,22.0,260.0,9.0,0.18,cal_driver_day
-LCV-03,RPC-NORTH,750.0,3.6,110,False,22.0,260.0,9.0,0.18,cal_driver_day

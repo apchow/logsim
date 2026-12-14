@@ -186,6 +186,8 @@ _ZONES = (
     ("ZN-10", "South suburbs", 2.0, -10.0, 0.10),
 )
 _VEHICLES = (
+    # Six vehicles: the evaluation environment exposes at most
+    # SimulationSettings.max_vehicles_in_obs (default 6) dispatchable vehicles.
     # id, home hub, kg, m3, units, hazmat, km/h, INR/hour, INR/km, kg CO2/km
     ("3W-01", "RPC-NORTH", 300.0, 1.6, 45, True, 20.0, 180.0, 3.5, 0.03),
     ("3W-02", "RPC-NORTH", 300.0, 1.6, 45, False, 20.0, 180.0, 3.5, 0.03),
@@ -193,7 +195,6 @@ _VEHICLES = (
     ("3W-04", "RPC-SOUTH", 300.0, 1.6, 45, True, 20.0, 180.0, 3.5, 0.03),
     ("LCV-01", "RPC-NORTH", 750.0, 3.6, 110, True, 22.0, 260.0, 9.0, 0.18),
     ("LCV-02", "RPC-SOUTH", 750.0, 3.6, 110, True, 22.0, 260.0, 9.0, 0.18),
-    ("LCV-03", "RPC-NORTH", 750.0, 3.6, 110, False, 22.0, 260.0, 9.0, 0.18),
 )
 _SKUS = (
     # id, name, category, kg, m3, value INR, recovery INR, handling, inspection min, refurbishable, kit, mix share
