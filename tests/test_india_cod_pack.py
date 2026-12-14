@@ -170,6 +170,6 @@ def test_committed_pack_report_reproduces(name: str, tmp_path: Path) -> None:
 
 def test_every_pack_vehicle_is_dispatchable(tmp_path: Path) -> None:
     """The evaluation env only exposes max_vehicles_in_obs vehicles; a bigger fleet would be silently cut."""
-    write_bundle(tmp_path / "normal", SCENARIOS["normal"], 7)
+    write_bundle(tmp_path / "normal", "normal", seed=7)
     ds, _ = load_bundle(tmp_path / "normal")
     assert len(ds.vehicles) <= SimulationSettings().max_vehicles_in_obs
