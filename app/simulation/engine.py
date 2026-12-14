@@ -32,13 +32,13 @@ from app.domain.enums import (
     OrderStatus,
     OverlayType,
 )
-from app.rto import RTO_SEALED_CONDITION, RTO_SEALED_INSPECTION_FACTOR
 from app.routing.adapters import (
     GeoPoint,
     RouteMatrix,
     compute_matrix_sha256,
     get_route_matrix,
 )
+from app.rto import RTO_SEALED_CONDITION, RTO_SEALED_INSPECTION_FACTOR
 from app.simulation.constraints import ConstraintGuard, VehicleRuntimeStatus
 from app.simulation.disruptions import ActiveDisruptionState, apply_static_scenario_overlays
 from app.simulation.event_log import EventLog

@@ -22,7 +22,8 @@ jobs:
               --out examples/india_cod_rto/reports/$s --n-seeds 5 --scenarios baseline_normal \
               --work-dir artifacts/w-$s
           done
-      - uses: actions/upload-artifact@v4
-        with:
-          name: cod-pack-reports
-          path: examples/india_cod_rto/reports/
+      - name: Print the reports (base64 tar) for download from the job log
+        run: |
+          echo "BEGIN-COD-PACK-REPORTS"
+          tar czf - -C examples/india_cod_rto reports | base64 -w 100
+          echo "END-COD-PACK-REPORTS"

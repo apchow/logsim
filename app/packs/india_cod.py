@@ -322,9 +322,9 @@ def generate_returns(scenario: PackScenario, seed: int = DEFAULT_SEED) -> tuple[
             outcome = "delivered"
             if cod and u < scenario.cod_refusal_rate:
                 outcome = "cod_refused"
-            elif cod and u < scenario.cod_refusal_rate + scenario.cod_undeliverable_rate:
-                outcome = "undeliverable"
-            elif not cod and u < scenario.prepaid_undeliverable_rate:
+            elif (cod and u < scenario.cod_refusal_rate + scenario.cod_undeliverable_rate) or (
+                not cod and u < scenario.prepaid_undeliverable_rate
+            ):
                 outcome = "undeliverable"
             if in_window:
                 window["forward_shipments"] += 1
