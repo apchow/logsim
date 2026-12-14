@@ -494,6 +494,32 @@ def evaluate(
     console.print(f"[green]Wrote[/green] {md} and {js}")
 
 
+@app.command(name="cod-pack")
+def cod_pack(
+    out: Annotated[Path, typer.Option("--out", help="Folder to write the bundle to (with --scenario all: one sub-folder per scenario)")] = Path("artifacts/india_cod_rto"),
+    scenario: Annotated[str, typer.Option("--scenario", help="normal, festive_surge, high_rto or all")] = "all",
+    seed: Annotated[int, typer.Option("--seed", min=0, help="Generator seed; the same seed writes identical files")] = 7,
+) -> None:
+    """Write the Indian COD and returns pack: synthetic RTO and reverse-pickup bundles in INR (all rates assumed)."""
+    from app.packs.india_cod import SCENARIOS, write_all, write_bundle
+
+    if scenario == "all":
+        stats = write_all(out, seed)
+    elif scenario in SCENARIOS:
+        stats = {scenario: write_bundle(out, scenario, seed)}
+    else:
+        console.print(f"[red]Unknown scenario {scenario!r}; choose from {sorted(SCENARIOS)} or all[/red]")
+        raise typer.Exit(code=2)
+    for name, st in stats.items():
+        where = out / name if scenario == "all" else out
+        console.print(
+            f"[green]{name}[/green] -> {where}: {st['returns_in_bundle']} returns "
+            f"({st['rto_orders']} RTO, {st['rvp_orders']} reverse pickups), "
+            f"COD share {100 * st['cod_share']:.1f} %, RTO rate {100 * st['rto_rate_of_forward_shipments']:.1f} % "
+            "of forward shipments [yellow](synthetic, assumed rates)[/yellow]"
+        )
+
+
 @app.command()
 def report(
     experiment: Annotated[str, typer.Option("--experiment", "-e", help="Experiment name")] = "reverse_mvp_backtest",

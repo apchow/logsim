@@ -1,0 +1,6 @@
+order_id,sku_id,quantity,origin_id,destination_hub_id,created_at,promise_at,return_reason,reported_condition,true_disposition,priority,requires_safety_segregation,cancel_minute
+RTO-AWB-0001,APP-KURTA,1,DC-CENTRAL,RPC-NORTH,2026-10-20T19:40:00+05:30,2026-10-22T07:40:00+05:30,cod_refused,rto_sealed,restock,2,False,
+RTO-AWB-0002,ELC-EARBUDS,1,DC-EAST,RPC-SOUTH,2026-10-20T20:15:00+05:30,2026-10-22T08:15:00+05:30,customer_unavailable,rto_sealed,restock,2,True,
+RTO-AWB-0003,HOM-MIXER,1,DC-WEST,RPC-SOUTH,2026-10-20T20:55:00+05:30,2026-10-22T08:55:00+05:30,address_issue,rto_sealed,refurbish,2,False,
+RVP-0001,FTW-SNEAKER,1,ZN-02,RPC-NORTH,2026-10-20T11:05:00+05:30,2026-10-21T21:00:00+05:30,size_or_fit,opened_good,restock,2,False,
+RVP-0002,BTY-KIT,1,ZN-07,RPC-SOUTH,2026-10-20T16:30:00+05:30,2026-10-21T21:00:00+05:30,damaged_in_transit,damaged_box,recycle,3,False,

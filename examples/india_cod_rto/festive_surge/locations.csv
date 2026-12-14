@@ -1,0 +1,19 @@
+location_id,name,location_type,x_km,y_km,dock_count,inspection_bays,robot_units,storage_capacity_units,calendar_id
+RPC-NORTH,Returns processing centre north,return_hub,5.0,15.0,3,4,2,3000,cal_hub_shift
+RPC-SOUTH,Returns processing centre south,return_hub,-6.0,-14.0,2,3,1,2500,cal_hub_shift
+DC-CENTRAL,Last-mile delivery centre central,dropoff_point,0.0,0.0,0,0,0,0,cal_standard
+DC-EAST,Last-mile delivery centre east,dropoff_point,11.0,3.0,0,0,0,0,cal_standard
+DC-WEST,Last-mile delivery centre west,dropoff_point,-12.0,1.0,0,0,0,0,cal_standard
+DC-NORTH,Last-mile delivery centre north,dropoff_point,2.0,10.0,0,0,0,0,cal_standard
+DC-SOUTH,Last-mile delivery centre south,dropoff_point,-3.0,-9.0,0,0,0,0,cal_standard
+DC-OUTER-EAST,Last-mile delivery centre outer east,dropoff_point,19.0,-7.0,0,0,0,0,cal_standard
+ZN-01,Old city core,customer_zone,-1.0,2.0,0,0,0,0,cal_standard
+ZN-02,IT corridor east,customer_zone,13.0,5.0,0,0,0,0,cal_standard
+ZN-03,Outer ring road east,customer_zone,18.0,-4.0,0,0,0,0,cal_standard
+ZN-04,Lake-side layouts,customer_zone,8.0,-3.0,0,0,0,0,cal_standard
+ZN-05,Cantonment,customer_zone,3.0,6.0,0,0,0,0,cal_standard
+ZN-06,University area,customer_zone,1.0,13.0,0,0,0,0,cal_standard
+ZN-07,West market district,customer_zone,-10.0,4.0,0,0,0,0,cal_standard
+ZN-08,Industrial estate west,customer_zone,-15.0,-3.0,0,0,0,0,cal_standard
+ZN-09,New township south,customer_zone,-5.0,-12.0,0,0,0,0,cal_standard
+ZN-10,South suburbs,customer_zone,2.0,-10.0,0,0,0,0,cal_standard
