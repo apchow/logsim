@@ -1,0 +1,991 @@
+{
+  "bundle": {
+    "cost_rates": {
+      "empty_mile_cost_factor": 0.45,
+      "holding_cost_per_unit_hour": 0.1,
+      "late_penalty_per_hour": 20.0,
+      "overflow_carrier_cost_per_order": 110.0,
+      "stockout_penalty_per_unit": 150.0,
+      "unserved_penalty_per_order": 400.0,
+      "violation_penalty_per_attempt": 300.0
+    },
+    "counts": {
+      "lanes": 306,
+      "locations": 18,
+      "orders": 583,
+      "return_hubs": 2,
+      "skus": 8,
+      "vehicles": 6
+    },
+    "dataset_sha256": "ddc6473654aa0ca594b50f79c69bc8c52f39b04050c2e7eaf2a3a3cedabeb2b0",
+    "defaults": [
+      "inventory: not provided, so every hub starts with 30 units and 35 refurb kits per SKU"
+    ],
+    "order_span_minutes": 6329.83,
+    "source_dir": "examples/india_cod_rto/high_rto",
+    "synthetic": true,
+    "tables_loaded": [
+      "locations",
+      "vehicles",
+      "skus",
+      "orders",
+      "lanes",
+      "drivers",
+      "calendars"
+    ]
+  },
+  "comparison": [
+    {
+      "baseline_mean": 297706.688,
+      "baseline_policy_id": "current_replay",
+      "boot_ci_95_high": 20432.3582,
+      "boot_ci_95_low": 17254.25,
+      "ci_95_high": 21727.9151,
+      "ci_95_low": 16336.8209,
+      "cohens_d": 8.767,
+      "metric": "total_cost",
+      "n_pairs": 5,
+      "p_value_holm": 0.00028,
+      "p_value_permutation": 0.06294,
+      "p_value_ttest": 4e-05,
+      "p_value_wilcoxon": 0.0625,
+      "policy_id": "do_nothing",
+      "policy_mean": 278674.32,
+      "practically_significant": true,
+      "scenario_id": "baseline_normal",
+      "statistically_significant": true,
+      "uplift_abs": 19032.368,
+      "uplift_pct": 6.39,
+      "verdict": "IMPROVED_SIGNIFICANT"
+    },
+    {
+      "baseline_mean": 0.0589,
+      "baseline_policy_id": "current_replay",
+      "boot_ci_95_high": -0.0589,
+      "boot_ci_95_low": -0.0589,
+      "ci_95_high": -0.0589,
+      "ci_95_low": -0.0589,
+      "cohens_d": 0.0,
+      "metric": "on_time_delivery_rate",
+      "n_pairs": 5,
+      "p_value_holm": 0.0,
+      "p_value_permutation": 0.0,
+      "p_value_ttest": 0.0,
+      "p_value_wilcoxon": 0.0,
+      "policy_id": "do_nothing",
+      "policy_mean": 0.0,
+      "practically_significant": true,
+      "scenario_id": "baseline_normal",
+      "statistically_significant": true,
+      "uplift_abs": -0.0589,
+      "uplift_pct": -100.0,
+      "verdict": "REGRESSED_SIGNIFICANT"
+    },
+    {
+      "baseline_mean": 0.4137,
+      "baseline_policy_id": "current_replay",
+      "boot_ci_95_high": -0.412,
+      "boot_ci_95_low": -0.4159,
+      "ci_95_high": -0.4107,
+      "ci_95_low": -0.4168,
+      "cohens_d": -167.965,
+      "metric": "resource_utilization",
+      "n_pairs": 5,
+      "p_value_holm": 0.0,
+      "p_value_permutation": 0.06294,
+      "p_value_ttest": 0.0,
+      "p_value_wilcoxon": 0.0625,
+      "policy_id": "do_nothing",
+      "policy_mean": 0.0,
+      "practically_significant": true,
+      "scenario_id": "baseline_normal",
+      "statistically_significant": true,
+      "uplift_abs": -0.4137,
+      "uplift_pct": -100.0,
+      "verdict": "REGRESSED_SIGNIFICANT"
+    },
+    {
+      "baseline_mean": 466.53,
+      "baseline_policy_id": "current_replay",
+      "boot_ci_95_high": 471.65,
+      "boot_ci_95_low": 461.41,
+      "ci_95_high": 475.2351,
+      "ci_95_low": 457.8249,
+      "cohens_d": 66.544,
+      "metric": "empty_miles_km",
+      "n_pairs": 5,
+      "p_value_holm": 0.0,
+      "p_value_permutation": 0.06294,
+      "p_value_ttest": 0.0,
+      "p_value_wilcoxon": 0.0625,
+      "policy_id": "do_nothing",
+      "policy_mean": 0.0,
+      "practically_significant": true,
+      "scenario_id": "baseline_normal",
+      "statistically_significant": true,
+      "uplift_abs": 466.53,
+      "uplift_pct": 100.0,
+      "verdict": "IMPROVED_SIGNIFICANT"
+    },
+    {
+      "baseline_mean": 297706.688,
+      "baseline_policy_id": "current_replay",
+      "boot_ci_95_high": 96015.6035,
+      "boot_ci_95_low": 88269.536,
+      "ci_95_high": 99062.9501,
+      "ci_95_low": 86301.0779,
+      "cohens_d": 18.035,
+      "metric": "total_cost",
+      "n_pairs": 5,
+      "p_value_holm": 0.0,
+      "p_value_permutation": 0.06294,
+      "p_value_ttest": 0.0,
+      "p_value_wilcoxon": 0.0625,
+      "policy_id": "fifo_edf",
+      "policy_mean": 205024.674,
+      "practically_significant": true,
+      "scenario_id": "baseline_normal",
+      "statistically_significant": true,
+      "uplift_abs": 92682.014,
+      "uplift_pct": 31.13,
+      "verdict": "IMPROVED_SIGNIFICANT"
+    },
+    {
+      "baseline_mean": 0.0589,
+      "baseline_policy_id": "current_replay",
+      "boot_ci_95_high": 0.1024,
+      "boot_ci_95_low": 0.0954,
+      "ci_95_high": 0.1046,
+      "ci_95_low": 0.0933,
+      "cohens_d": 21.775,
+      "metric": "on_time_delivery_rate",
+      "n_pairs": 5,
+      "p_value_holm": 0.0,
+      "p_value_permutation": 0.06294,
+      "p_value_ttest": 0.0,
+      "p_value_wilcoxon": 0.0625,
+      "policy_id": "fifo_edf",
+      "policy_mean": 0.1578,
+      "practically_significant": true,
+      "scenario_id": "baseline_normal",
+      "statistically_significant": true,
+      "uplift_abs": 0.0989,
+      "uplift_pct": 167.95,
+      "verdict": "IMPROVED_SIGNIFICANT"
+    },
+    {
+      "baseline_mean": 0.4137,
+      "baseline_policy_id": "current_replay",
+      "boot_ci_95_high": 0.5039,
+      "boot_ci_95_low": 0.4976,
+      "ci_95_high": 0.5059,
+      "ci_95_low": 0.4954,
+      "cohens_d": 119.089,
+      "metric": "resource_utilization",
+      "n_pairs": 5,
+      "p_value_holm": 0.0,
+      "p_value_permutation": 0.06294,
+      "p_value_ttest": 0.0,
+      "p_value_wilcoxon": 0.0625,
+      "policy_id": "fifo_edf",
+      "policy_mean": 0.9144,
+      "practically_significant": true,
+      "scenario_id": "baseline_normal",
+      "statistically_significant": true,
+      "uplift_abs": 0.5006,
+      "uplift_pct": 121.01,
+      "verdict": "IMPROVED_SIGNIFICANT"
+    },
+    {
+      "baseline_mean": 466.53,
+      "baseline_policy_id": "current_replay",
+      "boot_ci_95_high": -590.7926,
+      "boot_ci_95_low": -649.4059,
+      "ci_95_high": -570.7007,
+      "ci_95_low": -667.4913,
+      "cohens_d": -15.884,
+      "metric": "empty_miles_km",
+      "n_pairs": 5,
+      "p_value_holm": 0.0,
+      "p_value_permutation": 0.06294,
+      "p_value_ttest": 0.0,
+      "p_value_wilcoxon": 0.0625,
+      "policy_id": "fifo_edf",
+      "policy_mean": 1085.626,
+      "practically_significant": true,
+      "scenario_id": "baseline_normal",
+      "statistically_significant": true,
+      "uplift_abs": -619.096,
+      "uplift_pct": -132.7,
+      "verdict": "REGRESSED_SIGNIFICANT"
+    },
+    {
+      "baseline_mean": 297706.688,
+      "baseline_policy_id": "current_replay",
+      "boot_ci_95_high": -3771.338,
+      "boot_ci_95_low": -8031.416,
+      "ci_95_high": -2791.2934,
+      "ci_95_low": -9460.7266,
+      "cohens_d": -2.281,
+      "metric": "total_cost",
+      "n_pairs": 5,
+      "p_value_holm": 0.0189,
+      "p_value_permutation": 0.06294,
+      "p_value_ttest": 0.00698,
+      "p_value_wilcoxon": 0.0625,
+      "policy_id": "fixed_batch",
+      "policy_mean": 303832.698,
+      "practically_significant": false,
+      "scenario_id": "baseline_normal",
+      "statistically_significant": true,
+      "uplift_abs": -6126.01,
+      "uplift_pct": -2.06,
+      "verdict": "EQUIVALENT"
+    },
+    {
+      "baseline_mean": 0.0589,
+      "baseline_policy_id": "current_replay",
+      "boot_ci_95_high": 0.0889,
+      "boot_ci_95_low": 0.074,
+      "ci_95_high": 0.0934,
+      "ci_95_low": 0.0694,
+      "cohens_d": 8.435,
+      "metric": "on_time_delivery_rate",
+      "n_pairs": 5,
+      "p_value_holm": 0.0003,
+      "p_value_permutation": 0.06294,
+      "p_value_ttest": 5e-05,
+      "p_value_wilcoxon": 0.0625,
+      "policy_id": "fixed_batch",
+      "policy_mean": 0.1403,
+      "practically_significant": true,
+      "scenario_id": "baseline_normal",
+      "statistically_significant": true,
+      "uplift_abs": 0.0814,
+      "uplift_pct": 138.23,
+      "verdict": "IMPROVED_SIGNIFICANT"
+    },
+    {
+      "baseline_mean": 0.4137,
+      "baseline_policy_id": "current_replay",
+      "boot_ci_95_high": 0.4619,
+      "boot_ci_95_low": 0.4471,
+      "ci_95_high": 0.4662,
+      "ci_95_low": 0.4422,
+      "cohens_d": 47.073,
+      "metric": "resource_utilization",
+      "n_pairs": 5,
+      "p_value_holm": 0.0,
+      "p_value_permutation": 0.06294,
+      "p_value_ttest": 0.0,
+      "p_value_wilcoxon": 0.0625,
+      "policy_id": "fixed_batch",
+      "policy_mean": 0.8679,
+      "practically_significant": true,
+      "scenario_id": "baseline_normal",
+      "statistically_significant": true,
+      "uplift_abs": 0.4542,
+      "uplift_pct": 109.79,
+      "verdict": "IMPROVED_SIGNIFICANT"
+    },
+    {
+      "baseline_mean": 466.53,
+      "baseline_policy_id": "current_replay",
+      "boot_ci_95_high": -509.236,
+      "boot_ci_95_low": -603.664,
+      "ci_95_high": -463.9541,
+      "ci_95_low": -627.6419,
+      "cohens_d": -8.28,
+      "metric": "empty_miles_km",
+      "n_pairs": 5,
+      "p_value_holm": 0.0003,
+      "p_value_permutation": 0.06294,
+      "p_value_ttest": 5e-05,
+      "p_value_wilcoxon": 0.0625,
+      "policy_id": "fixed_batch",
+      "policy_mean": 1012.328,
+      "practically_significant": true,
+      "scenario_id": "baseline_normal",
+      "statistically_significant": true,
+      "uplift_abs": -545.798,
+      "uplift_pct": -116.99,
+      "verdict": "REGRESSED_SIGNIFICANT"
+    },
+    {
+      "baseline_mean": 297706.688,
+      "baseline_policy_id": "current_replay",
+      "boot_ci_95_high": 103507.364,
+      "boot_ci_95_low": 98133.18,
+      "ci_95_high": 106262.5925,
+      "ci_95_low": 96856.0195,
+      "cohens_d": 26.812,
+      "metric": "total_cost",
+      "n_pairs": 5,
+      "p_value_holm": 0.0,
+      "p_value_permutation": 0.06294,
+      "p_value_ttest": 0.0,
+      "p_value_wilcoxon": 0.0625,
+      "policy_id": "greedy_cost",
+      "policy_mean": 196147.382,
+      "practically_significant": true,
+      "scenario_id": "baseline_normal",
+      "statistically_significant": true,
+      "uplift_abs": 101559.306,
+      "uplift_pct": 34.11,
+      "verdict": "IMPROVED_SIGNIFICANT"
+    },
+    {
+      "baseline_mean": 0.0589,
+      "baseline_policy_id": "current_replay",
+      "boot_ci_95_high": -0.0453,
+      "boot_ci_95_low": -0.0464,
+      "ci_95_high": -0.045,
+      "ci_95_low": -0.047,
+      "cohens_d": -57.194,
+      "metric": "on_time_delivery_rate",
+      "n_pairs": 5,
+      "p_value_holm": 0.0,
+      "p_value_permutation": 0.06294,
+      "p_value_ttest": 0.0,
+      "p_value_wilcoxon": 0.0625,
+      "policy_id": "greedy_cost",
+      "policy_mean": 0.0129,
+      "practically_significant": true,
+      "scenario_id": "baseline_normal",
+      "statistically_significant": true,
+      "uplift_abs": -0.046,
+      "uplift_pct": -78.17,
+      "verdict": "REGRESSED_SIGNIFICANT"
+    },
+    {
+      "baseline_mean": 0.4137,
+      "baseline_policy_id": "current_replay",
+      "boot_ci_95_high": 0.2141,
+      "boot_ci_95_low": 0.2028,
+      "ci_95_high": 0.2177,
+      "ci_95_low": 0.1987,
+      "cohens_d": 27.345,
+      "metric": "resource_utilization",
+      "n_pairs": 5,
+      "p_value_holm": 0.0,
+      "p_value_permutation": 0.06294,
+      "p_value_ttest": 0.0,
+      "p_value_wilcoxon": 0.0625,
+      "policy_id": "greedy_cost",
+      "policy_mean": 0.6219,
+      "practically_significant": true,
+      "scenario_id": "baseline_normal",
+      "statistically_significant": true,
+      "uplift_abs": 0.2082,
+      "uplift_pct": 50.32,
+      "verdict": "IMPROVED_SIGNIFICANT"
+    },
+    {
+      "baseline_mean": 466.53,
+      "baseline_policy_id": "current_replay",
+      "boot_ci_95_high": -54.926,
+      "boot_ci_95_low": -106.961,
+      "ci_95_high": -38.039,
+      "ci_95_low": -123.465,
+      "cohens_d": -2.347,
+      "metric": "empty_miles_km",
+      "n_pairs": 5,
+      "p_value_holm": 0.0189,
+      "p_value_permutation": 0.06294,
+      "p_value_ttest": 0.0063,
+      "p_value_wilcoxon": 0.0625,
+      "policy_id": "greedy_cost",
+      "policy_mean": 547.282,
+      "practically_significant": true,
+      "scenario_id": "baseline_normal",
+      "statistically_significant": true,
+      "uplift_abs": -80.752,
+      "uplift_pct": -17.31,
+      "verdict": "REGRESSED_SIGNIFICANT"
+    },
+    {
+      "baseline_mean": 297706.688,
+      "baseline_policy_id": "current_replay",
+      "boot_ci_95_high": 100609.56,
+      "boot_ci_95_low": 92987.732,
+      "ci_95_high": 103623.2257,
+      "ci_95_low": 91548.3703,
+      "cohens_d": 20.07,
+      "metric": "total_cost",
+      "n_pairs": 5,
+      "p_value_holm": 0.0,
+      "p_value_permutation": 0.06294,
+      "p_value_ttest": 0.0,
+      "p_value_wilcoxon": 0.0625,
+      "policy_id": "ml_risk_scorer",
+      "policy_mean": 200120.89,
+      "practically_significant": true,
+      "scenario_id": "baseline_normal",
+      "statistically_significant": true,
+      "uplift_abs": 97585.798,
+      "uplift_pct": 32.78,
+      "verdict": "IMPROVED_SIGNIFICANT"
+    },
+    {
+      "baseline_mean": 0.0589,
+      "baseline_policy_id": "current_replay",
+      "boot_ci_95_high": 0.1173,
+      "boot_ci_95_low": 0.1063,
+      "ci_95_high": 0.1214,
+      "ci_95_low": 0.1039,
+      "cohens_d": 16.016,
+      "metric": "on_time_delivery_rate",
+      "n_pairs": 5,
+      "p_value_holm": 0.0,
+      "p_value_permutation": 0.06294,
+      "p_value_ttest": 0.0,
+      "p_value_wilcoxon": 0.0625,
+      "policy_id": "ml_risk_scorer",
+      "policy_mean": 0.1716,
+      "practically_significant": true,
+      "scenario_id": "baseline_normal",
+      "statistically_significant": true,
+      "uplift_abs": 0.1127,
+      "uplift_pct": 191.31,
+      "verdict": "IMPROVED_SIGNIFICANT"
+    },
+    {
+      "baseline_mean": 0.4137,
+      "baseline_policy_id": "current_replay",
+      "boot_ci_95_high": 0.482,
+      "boot_ci_95_low": 0.4751,
+      "ci_95_high": 0.4839,
+      "ci_95_low": 0.4729,
+      "cohens_d": 108.465,
+      "metric": "resource_utilization",
+      "n_pairs": 5,
+      "p_value_holm": 0.0,
+      "p_value_permutation": 0.06294,
+      "p_value_ttest": 0.0,
+      "p_value_wilcoxon": 0.0625,
+      "policy_id": "ml_risk_scorer",
+      "policy_mean": 0.8921,
+      "practically_significant": true,
+      "scenario_id": "baseline_normal",
+      "statistically_significant": true,
+      "uplift_abs": 0.4784,
+      "uplift_pct": 115.63,
+      "verdict": "IMPROVED_SIGNIFICANT"
+    },
+    {
+      "baseline_mean": 466.53,
+      "baseline_policy_id": "current_replay",
+      "boot_ci_95_high": -342.43,
+      "boot_ci_95_low": -452.344,
+      "ci_95_high": -305.042,
+      "ci_95_low": -483.358,
+      "cohens_d": -5.49,
+      "metric": "empty_miles_km",
+      "n_pairs": 5,
+      "p_value_holm": 0.001,
+      "p_value_permutation": 0.06294,
+      "p_value_ttest": 0.00025,
+      "p_value_wilcoxon": 0.0625,
+      "policy_id": "ml_risk_scorer",
+      "policy_mean": 860.73,
+      "practically_significant": true,
+      "scenario_id": "baseline_normal",
+      "statistically_significant": true,
+      "uplift_abs": -394.2,
+      "uplift_pct": -84.5,
+      "verdict": "REGRESSED_SIGNIFICANT"
+    },
+    {
+      "baseline_mean": 297706.688,
+      "baseline_policy_id": "current_replay",
+      "boot_ci_95_high": 12354.918,
+      "boot_ci_95_low": 4872.472,
+      "ci_95_high": 15036.7859,
+      "ci_95_low": 2462.6061,
+      "cohens_d": 1.728,
+      "metric": "total_cost",
+      "n_pairs": 5,
+      "p_value_holm": 0.0189,
+      "p_value_permutation": 0.06294,
+      "p_value_ttest": 0.01809,
+      "p_value_wilcoxon": 0.0625,
+      "policy_id": "nearest_resource",
+      "policy_mean": 288956.992,
+      "practically_significant": false,
+      "scenario_id": "baseline_normal",
+      "statistically_significant": true,
+      "uplift_abs": 8749.696,
+      "uplift_pct": 2.94,
+      "verdict": "EQUIVALENT"
+    },
+    {
+      "baseline_mean": 0.0589,
+      "baseline_policy_id": "current_replay",
+      "boot_ci_95_high": 0.1028,
+      "boot_ci_95_low": 0.0883,
+      "ci_95_high": 0.1075,
+      "ci_95_low": 0.0847,
+      "cohens_d": 10.48,
+      "metric": "on_time_delivery_rate",
+      "n_pairs": 5,
+      "p_value_holm": 0.00016,
+      "p_value_permutation": 0.06294,
+      "p_value_ttest": 2e-05,
+      "p_value_wilcoxon": 0.0625,
+      "policy_id": "nearest_resource",
+      "policy_mean": 0.155,
+      "practically_significant": true,
+      "scenario_id": "baseline_normal",
+      "statistically_significant": true,
+      "uplift_abs": 0.0961,
+      "uplift_pct": 163.16,
+      "verdict": "IMPROVED_SIGNIFICANT"
+    },
+    {
+      "baseline_mean": 0.4137,
+      "baseline_policy_id": "current_replay",
+      "boot_ci_95_high": 0.4823,
+      "boot_ci_95_low": 0.4616,
+      "ci_95_high": 0.4899,
+      "ci_95_low": 0.4548,
+      "cohens_d": 33.491,
+      "metric": "resource_utilization",
+      "n_pairs": 5,
+      "p_value_holm": 0.0,
+      "p_value_permutation": 0.06294,
+      "p_value_ttest": 0.0,
+      "p_value_wilcoxon": 0.0625,
+      "policy_id": "nearest_resource",
+      "policy_mean": 0.8861,
+      "practically_significant": true,
+      "scenario_id": "baseline_normal",
+      "statistically_significant": true,
+      "uplift_abs": 0.4723,
+      "uplift_pct": 114.17,
+      "verdict": "IMPROVED_SIGNIFICANT"
+    },
+    {
+      "baseline_mean": 466.53,
+      "baseline_policy_id": "current_replay",
+      "boot_ci_95_high": -434.228,
+      "boot_ci_95_low": -497.66,
+      "ci_95_high": -418.5689,
+      "ci_95_low": -521.0511,
+      "cohens_d": -11.384,
+      "metric": "empty_miles_km",
+      "n_pairs": 5,
+      "p_value_holm": 0.0001,
+      "p_value_permutation": 0.06294,
+      "p_value_ttest": 1e-05,
+      "p_value_wilcoxon": 0.0625,
+      "policy_id": "nearest_resource",
+      "policy_mean": 936.34,
+      "practically_significant": true,
+      "scenario_id": "baseline_normal",
+      "statistically_significant": true,
+      "uplift_abs": -469.81,
+      "uplift_pct": -100.7,
+      "verdict": "REGRESSED_SIGNIFICANT"
+    },
+    {
+      "baseline_mean": 297706.688,
+      "baseline_policy_id": "current_replay",
+      "boot_ci_95_high": 133707.35,
+      "boot_ci_95_low": 126760.872,
+      "ci_95_high": 135837.0474,
+      "ci_95_low": 124835.7766,
+      "cohens_d": 29.421,
+      "metric": "total_cost",
+      "n_pairs": 5,
+      "p_value_holm": 0.0,
+      "p_value_permutation": 0.06294,
+      "p_value_ttest": 0.0,
+      "p_value_wilcoxon": 0.0625,
+      "policy_id": "ortools_optimizer",
+      "policy_mean": 167370.276,
+      "practically_significant": true,
+      "scenario_id": "baseline_normal",
+      "statistically_significant": true,
+      "uplift_abs": 130336.412,
+      "uplift_pct": 43.78,
+      "verdict": "IMPROVED_SIGNIFICANT"
+    },
+    {
+      "baseline_mean": 0.0589,
+      "baseline_policy_id": "current_replay",
+      "boot_ci_95_high": -0.0225,
+      "boot_ci_95_low": -0.0246,
+      "ci_95_high": -0.0217,
+      "ci_95_low": -0.0254,
+      "cohens_d": -15.644,
+      "metric": "on_time_delivery_rate",
+      "n_pairs": 5,
+      "p_value_holm": 0.0,
+      "p_value_permutation": 0.06294,
+      "p_value_ttest": 0.0,
+      "p_value_wilcoxon": 0.0625,
+      "policy_id": "ortools_optimizer",
+      "policy_mean": 0.0353,
+      "practically_significant": true,
+      "scenario_id": "baseline_normal",
+      "statistically_significant": true,
+      "uplift_abs": -0.0236,
+      "uplift_pct": -40.0,
+      "verdict": "REGRESSED_SIGNIFICANT"
+    },
+    {
+      "baseline_mean": 0.4137,
+      "baseline_policy_id": "current_replay",
+      "boot_ci_95_high": -0.1952,
+      "boot_ci_95_low": -0.1997,
+      "ci_95_high": -0.194,
+      "ci_95_low": -0.2005,
+      "cohens_d": -75.151,
+      "metric": "resource_utilization",
+      "n_pairs": 5,
+      "p_value_holm": 0.0,
+      "p_value_permutation": 0.06294,
+      "p_value_ttest": 0.0,
+      "p_value_wilcoxon": 0.0625,
+      "policy_id": "ortools_optimizer",
+      "policy_mean": 0.2165,
+      "practically_significant": true,
+      "scenario_id": "baseline_normal",
+      "statistically_significant": true,
+      "uplift_abs": -0.1972,
+      "uplift_pct": -47.67,
+      "verdict": "REGRESSED_SIGNIFICANT"
+    },
+    {
+      "baseline_mean": 466.53,
+      "baseline_policy_id": "current_replay",
+      "boot_ci_95_high": 92.6,
+      "boot_ci_95_low": 82.36,
+      "ci_95_high": 96.1851,
+      "ci_95_low": 78.7749,
+      "cohens_d": 12.478,
+      "metric": "empty_miles_km",
+      "n_pairs": 5,
+      "p_value_holm": 0.0001,
+      "p_value_permutation": 0.06294,
+      "p_value_ttest": 1e-05,
+      "p_value_wilcoxon": 0.0625,
+      "policy_id": "ortools_optimizer",
+      "policy_mean": 379.05,
+      "practically_significant": true,
+      "scenario_id": "baseline_normal",
+      "statistically_significant": true,
+      "uplift_abs": 87.48,
+      "uplift_pct": 18.75,
+      "verdict": "IMPROVED_SIGNIFICANT"
+    }
+  ],
+  "config": {
+    "dataset_sha256": "ddc6473654aa0ca594b50f79c69bc8c52f39b04050c2e7eaf2a3a3cedabeb2b0",
+    "evaluate": {
+      "baseline": "current_replay",
+      "horizon_minutes": 7200.0,
+      "policies": [
+        "do_nothing",
+        "current_replay",
+        "fifo_edf",
+        "nearest_resource",
+        "fixed_batch",
+        "greedy_cost",
+        "ortools_optimizer",
+        "ml_risk_scorer"
+      ],
+      "scenarios": [
+        "baseline_normal"
+      ],
+      "seeds": [
+        1,
+        2,
+        3,
+        4,
+        5
+      ]
+    },
+    "scenario_definitions": {
+      "baseline_normal": {
+        "decision_interval_minutes": 60.0,
+        "description": "Normal 3-day reverse parcel pickup and hub triage operations with standard SLAs.",
+        "horizon_minutes": 7200.0,
+        "is_synthetic": true,
+        "name": "Baseline Reverse Flow",
+        "overlays": [],
+        "scenario_id": "baseline_normal",
+        "version": "1.0.0"
+      }
+    },
+    "simulation": {
+      "decision_interval_minutes": 60.0,
+      "empty_mile_cost_factor": 0.45,
+      "holding_cost_per_unit_hour": 0.1,
+      "horizon_minutes": 7200.0,
+      "late_penalty_per_hour": 20.0,
+      "max_vehicles_in_obs": 6,
+      "max_visible_orders": 10,
+      "overflow_carrier_cost_per_order": 110.0,
+      "overflow_carrier_transit_minutes": 240.0,
+      "stockout_penalty_per_unit": 150.0,
+      "unserved_penalty_per_order": 400.0,
+      "violation_penalty_per_attempt": 300.0
+    }
+  },
+  "config_hash": "d32e00ee89a2dc91",
+  "n_runs": 40,
+  "provenance": {
+    "git_commit": "52fcc67",
+    "git_dirty": false,
+    "numpy": "2.5.5",
+    "python": "3.12.13",
+    "uv_lock_hash": "62cafeb9dcd23617"
+  },
+  "results_sha256": "04b664421c74e9f2945de85cdbf47ba852c8c749748db8958601f7cc3de04f1e",
+  "results_sha256_by_policy": {
+    "current_replay": "e6f67efc6437dd9825ae9f2442cfc840fdc7776e5e8b29c9e027f4b12e64b43b",
+    "do_nothing": "8b8261144df9a967f86e94633edba9a3b9f54b0f4383030dad3ab6fd955b5d60",
+    "fifo_edf": "0d8468bc1c9bb1c49cdf3d209751f4a7c9bab3a7a4f88e5573c1660204eb50f6",
+    "fixed_batch": "92fdb5a6078b2ccb0633268be4759626eab44e27ecb742fbc9e57b4fe127c739",
+    "greedy_cost": "ddccc859b97a7f90edff172a70b39e49fd9fe925968c36ea357dc8c4bc204080",
+    "ml_risk_scorer": "22dfd63122499e4e5f3953d39ff02e7ada1655db7605996ddd72ba97843a0306",
+    "nearest_resource": "8c78a1eb1d01e07cce0e76a07b7d372a04bc125780b24abf86e1460aaeb4e5b8",
+    "ortools_optimizer": "932bd8940cadd17ec8ab239184039538005f43b519ebfaca2f7bf0656c5065ba"
+  },
+  "scenario_notes": [],
+  "summary": [
+    {
+      "constraint_violations": {
+        "ci95_half_width": 0.0,
+        "mean": 0.0
+      },
+      "empty_miles_km": {
+        "ci95_half_width": 8.70511847242564,
+        "mean": 466.53000000000003
+      },
+      "fill_rate": {
+        "ci95_half_width": 0.0,
+        "mean": 0.1661
+      },
+      "n_seeds": 5,
+      "net_cost_after_recovery": {
+        "ci95_half_width": 5160.920762967032,
+        "mean": 118767.08800000002
+      },
+      "on_time_delivery_rate": {
+        "ci95_half_width": 9.632729007495016e-18,
+        "mean": 0.058899999999999994
+      },
+      "policy_id": "current_replay",
+      "scenario_id": "baseline_normal",
+      "total_cost": {
+        "ci95_half_width": 5160.920762967023,
+        "mean": 297706.68799999997
+      }
+    },
+    {
+      "constraint_violations": {
+        "ci95_half_width": 0.0,
+        "mean": 0.0
+      },
+      "empty_miles_km": {
+        "ci95_half_width": 0.0,
+        "mean": 0.0
+      },
+      "fill_rate": {
+        "ci95_half_width": 0.0,
+        "mean": 0.0
+      },
+      "n_seeds": 5,
+      "net_cost_after_recovery": {
+        "ci95_half_width": 6021.076767162261,
+        "mean": 278674.32
+      },
+      "on_time_delivery_rate": {
+        "ci95_half_width": 0.0,
+        "mean": 0.0
+      },
+      "policy_id": "do_nothing",
+      "scenario_id": "baseline_normal",
+      "total_cost": {
+        "ci95_half_width": 6021.076767162261,
+        "mean": 278674.32
+      }
+    },
+    {
+      "constraint_violations": {
+        "ci95_half_width": 0.0,
+        "mean": 0.0
+      },
+      "empty_miles_km": {
+        "ci95_half_width": 43.05656034018232,
+        "mean": 1085.626
+      },
+      "fill_rate": {
+        "ci95_half_width": 6.800873806581809e-05,
+        "mean": 0.9235599999999998
+      },
+      "n_seeds": 5,
+      "net_cost_after_recovery": {
+        "ci95_half_width": 2283.8480071309773,
+        "mean": -695611.926
+      },
+      "on_time_delivery_rate": {
+        "ci95_half_width": 0.005640626859693203,
+        "mean": 0.15782000000000002
+      },
+      "policy_id": "fifo_edf",
+      "scenario_id": "baseline_normal",
+      "total_cost": {
+        "ci95_half_width": 2671.4746949573687,
+        "mean": 205024.67399999997
+      }
+    },
+    {
+      "constraint_violations": {
+        "ci95_half_width": 0.0,
+        "mean": 0.0
+      },
+      "empty_miles_km": {
+        "ci95_half_width": 87.90174313108061,
+        "mean": 1012.3280000000001
+      },
+      "fill_rate": {
+        "ci95_half_width": 0.004794013081383692,
+        "mean": 0.41242
+      },
+      "n_seeds": 5,
+      "net_cost_after_recovery": {
+        "ci95_half_width": 8355.25878921813,
+        "mean": -125163.50200000001
+      },
+      "on_time_delivery_rate": {
+        "ci95_half_width": 0.011984920144764781,
+        "mean": 0.14032
+      },
+      "policy_id": "fixed_batch",
+      "scenario_id": "baseline_normal",
+      "total_cost": {
+        "ci95_half_width": 6344.003709020371,
+        "mean": 303832.69800000003
+      }
+    },
+    {
+      "constraint_violations": {
+        "ci95_half_width": 0.0,
+        "mean": 0.0
+      },
+      "empty_miles_km": {
+        "ci95_half_width": 43.853551326292276,
+        "mean": 547.282
+      },
+      "fill_rate": {
+        "ci95_half_width": 0.000999520237871157,
+        "mean": 0.94146
+      },
+      "n_seeds": 5,
+      "net_cost_after_recovery": {
+        "ci95_half_width": 1055.7166414151154,
+        "mean": -726218.0179999999
+      },
+      "on_time_delivery_rate": {
+        "ci95_half_width": 0.0009995202378712052,
+        "mean": 0.01286
+      },
+      "policy_id": "greedy_cost",
+      "scenario_id": "baseline_normal",
+      "total_cost": {
+        "ci95_half_width": 847.1829595297727,
+        "mean": 196147.38199999998
+      }
+    },
+    {
+      "constraint_violations": {
+        "ci95_half_width": 0.0,
+        "mean": 0.0
+      },
+      "empty_miles_km": {
+        "ci95_half_width": 92.11849512561275,
+        "mean": 860.7299999999999
+      },
+      "fill_rate": {
+        "ci95_half_width": 1.5412366411992026e-16,
+        "mean": 0.9236000000000001
+      },
+      "n_seeds": 5,
+      "net_cost_after_recovery": {
+        "ci95_half_width": 1011.3860090538587,
+        "mean": -701115.7100000001
+      },
+      "on_time_delivery_rate": {
+        "ci95_half_width": 0.008735615850705493,
+        "mean": 0.17158
+      },
+      "policy_id": "ml_risk_scorer",
+      "scenario_id": "baseline_normal",
+      "total_cost": {
+        "ci95_half_width": 1011.386009053881,
+        "mean": 200120.89
+      }
+    },
+    {
+      "constraint_violations": {
+        "ci95_half_width": 0.0,
+        "mean": 0.0
+      },
+      "empty_miles_km": {
+        "ci95_half_width": 57.28105892999133,
+        "mean": 936.3400000000001
+      },
+      "fill_rate": {
+        "ci95_half_width": 0.009067378339187618,
+        "mean": 0.46284000000000003
+      },
+      "n_seeds": 5,
+      "net_cost_after_recovery": {
+        "ci95_half_width": 14843.420641371265,
+        "mean": -177527.92799999999
+      },
+      "on_time_delivery_rate": {
+        "ci95_half_width": 0.011385456295262168,
+        "mean": 0.155
+      },
+      "policy_id": "nearest_resource",
+      "scenario_id": "baseline_normal",
+      "total_cost": {
+        "ci95_half_width": 6450.298534917911,
+        "mean": 288956.99199999997
+      }
+    },
+    {
+      "constraint_violations": {
+        "ci95_half_width": 0.0,
+        "mean": 0.0
+      },
+      "empty_miles_km": {
+        "ci95_half_width": 0.0,
+        "mean": 379.05
+      },
+      "fill_rate": {
+        "ci95_half_width": 1.5412366411992026e-16,
+        "mean": 0.9606999999999999
+      },
+      "n_seeds": 5,
+      "net_cost_after_recovery": {
+        "ci95_half_width": 3343.182027329063,
+        "mean": -767995.1240000001
+      },
+      "on_time_delivery_rate": {
+        "ci95_half_width": 0.0018699311406304216,
+        "mean": 0.035339999999999996
+      },
+      "policy_id": "ortools_optimizer",
+      "scenario_id": "baseline_normal",
+      "total_cost": {
+        "ci95_half_width": 3343.182027329081,
+        "mean": 167370.276
+      }
+    }
+  ]
+}

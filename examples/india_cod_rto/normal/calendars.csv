@@ -1,0 +1,4 @@
+calendar_id,shift_start_hour,shift_end_hour,max_continuous_hours
+cal_driver_day,9,21,10.0
+cal_hub_shift,8,22,14.0
+cal_standard,0,24,24.0

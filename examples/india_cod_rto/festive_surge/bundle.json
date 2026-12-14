@@ -1,0 +1,79 @@
+{
+  "name": "india_cod_rto_festive_surge",
+  "synthetic": true,
+  "generated_by": "logisticsbt cod-pack --scenario festive_surge --seed 7",
+  "currency": "INR",
+  "cost_rates": {
+    "empty_mile_cost_factor": 0.45,
+    "holding_cost_per_unit_hour": 0.1,
+    "late_penalty_per_hour": 20.0,
+    "overflow_carrier_cost_per_order": 110.0,
+    "stockout_penalty_per_unit": 150.0,
+    "unserved_penalty_per_order": 400.0,
+    "violation_penalty_per_attempt": 300.0
+  },
+  "pack": {
+    "pack_id": "india_cod_rto",
+    "version": "1.0.0",
+    "scenario": "festive_surge",
+    "seed": 7,
+    "parameters": {
+      "name": "festive_surge",
+      "description": "A festive sale: forward volume 1.8x and 2.2x on the second and third day, more COD, more impulse orders refused at the door and more customer returns.",
+      "days": 3,
+      "forward_per_day": 600,
+      "cod_share": 0.62,
+      "cod_refusal_rate": 0.2,
+      "cod_undeliverable_rate": 0.07,
+      "prepaid_undeliverable_rate": 0.04,
+      "rvp_rate": 0.09,
+      "rto_sla_hours": 36.0,
+      "day_multipliers": [
+        1.0,
+        1.8,
+        2.2
+      ]
+    },
+    "statistics": {
+      "forward_shipments_in_horizon": 3000,
+      "cod_shipments_in_horizon": 1891,
+      "cod_share": 0.6303,
+      "cod_refused_at_door": 379,
+      "undeliverable_after_attempts": 196,
+      "rto_rate_of_forward_shipments": 0.1917,
+      "returns_in_bundle": 616,
+      "rto_orders": 481,
+      "rvp_orders": 135,
+      "rto_share_of_returns": 0.7808,
+      "return_reasons": {
+        "address_issue": 23,
+        "changed_mind": 27,
+        "cod_refused": 379,
+        "customer_unavailable": 79,
+        "damaged_in_transit": 16,
+        "quality_not_as_expected": 55,
+        "size_or_fit": 18,
+        "wrong_item": 19
+      },
+      "orders_per_day": [
+        151,
+        216,
+        249
+      ],
+      "note": "rto_orders also counts parcels shipped before the horizon whose third attempt falls inside it, so rto_orders differs from cod_refused_at_door + undeliverable_after_attempts."
+    },
+    "assumptions": [
+      "Network, products, fleet and every rate are synthetic; nothing comes from a real company or courier.",
+      "COD share, door refusal and undeliverable rates are per scenario (see parameters); they are assumptions chosen to span ordinary, festive and COD-heavy operations, not measured values.",
+      "A COD door refusal is marked RTO the same evening; any other failed delivery after 3 attempts, one a day.",
+      "RTO parcels are scanned in at the delivery centre between 18:30 and 21:30.",
+      "RTO parcels go back to the seller's hub that shipped them: the nearest hub 65 % of the time, the other 35 %.",
+      "RTO promise: the parcel should be inspected at the seller's hub within the scenario's rto_sla_hours of the scan.",
+      "Customer returns (RVP) are asked for 1 to 6 days after delivery, and promised for pickup the next day 09:00-21:00.",
+      "An unopened RTO parcel takes 0.3 of the SKU's full inspection time (seal and label check, app/rto.py).",
+      "RTO dispositions: 93 % restock, 5 % refurbish (transit damage), 2 % liquidate.",
+      "Road distance is 1.4 x straight-line; lanes assume 20 km/h city traffic.",
+      "Money is in INR: vehicle hourly and per-km costs, SKU values and the bundle's cost_rates are assumptions. The engine's own fixed amounts (9 per route, 1.65 per km for the overflow carrier) are not rescaled."
+    ]
+  }
+}

@@ -6,7 +6,7 @@
 
 Research-grade simulator for backtesting AI, optimization and rule-based policies on discrete-event **reverse logistics** (return-pickup dispatching and hub triage). Every published number reproduces from one command and a hash.
 
-**Test dispatch rules on your own network:** `uv run logisticsbt evaluate --bundle your_data/` ([format](docs/bring-your-own-data.md), [example report](examples/byod_template/example_report/pilot_report.md)). For a hands-on pilot or a commercial license, see [docs/business/PILOT.md](docs/business/PILOT.md) and [COMMERCIAL-LICENSE.md](COMMERCIAL-LICENSE.md).
+**Test dispatch rules on your own network:** `uv run logisticsbt evaluate --bundle your_data/` ([format](docs/bring-your-own-data.md), [example report](examples/byod_template/example_report/pilot_report.md)). For Indian COD and return-to-origin parcels, start from the [COD and RTO pack](docs/india-cod-rto.md). For a hands-on pilot or a commercial license, see [docs/business/PILOT.md](docs/business/PILOT.md) and [COMMERCIAL-LICENSE.md](COMMERCIAL-LICENSE.md).
 
 ## Apps: web, Android and iPhone
 

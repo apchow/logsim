@@ -2,7 +2,7 @@
 
 _Update this file at the end of every working session. Newest state first; keep it short._
 
-**Last updated:** 2026-12-10 · branch `claude/modest-euler-5am9lm` · see `git log` for the exact commit.
+**Last updated:** 2026-12-14 · branch `feat/india-cod-pack` · see `git log` for the exact commit.
 
 ## State
 
@@ -19,6 +19,7 @@ Version 0.2.0. Dual-licensed: AGPL-3.0-or-later or commercial.
 | API/MCP drift | Tests fail if code and docs disagree | `docs/contracts/*.json`, `tests/test_contracts.py`, `tests/test_smoke_servers.py` |
 | Licensing | AGPL-3.0 `LICENSE` (verbatim from gnu.org, sha256 `0d96a4ff…`) + `COMMERCIAL-LICENSE.md` + `CLA.md`; CI `cla` job enforces the CLA on outside PRs | `.github/workflows/cla.yml` |
 | Bring your own data | `logisticsbt evaluate --bundle DIR` writes a reproducible pilot report; optional `dispatch_log.csv` makes the baseline a replay of the company's own decisions (`history_replay`, with fidelity), `bundle.json` `cost_rates` sets their cost rates, `--annual-orders` adds a yearly impact projection | `docs/bring-your-own-data.md`, `examples/byod_template/`, `tests/test_bundle_evaluate.py` |
+| Indian COD and RTO pack | `logisticsbt cod-pack` writes 3 synthetic INR bundles (normal, festive surge, high RTO) with committed 5-seed reports; `rto_sealed` condition shortens inspection; every rate is an assumption | `docs/india-cod-rto.md`, `examples/india_cod_rto/`, `tests/test_india_cod_pack.py` |
 | Business kit | Pilot scope, pricing **hypotheses**, outreach templates (nothing sent) | `docs/business/` |
 | Game | "Dispatch Desk" in the private repo `apchow/logsim-dispatch` (draft PR #1); pins logsim `e946825` | that repo's README |
 

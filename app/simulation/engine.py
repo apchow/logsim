@@ -38,6 +38,7 @@ from app.routing.adapters import (
     compute_matrix_sha256,
     get_route_matrix,
 )
+from app.rto import RTO_SEALED_CONDITION, RTO_SEALED_INSPECTION_FACTOR
 from app.simulation.constraints import ConstraintGuard, VehicleRuntimeStatus
 from app.simulation.disruptions import ActiveDisruptionState, apply_static_scenario_overlays
 from app.simulation.event_log import EventLog
@@ -1028,6 +1029,21 @@ class ReverseLogisticsSimulator:
         for rec in ordered_stops:
             self.env.process(self._hub_triage_proc(rec, target_hub_id))
 
+    def _inspection_minutes(self, order: Order, sku: SKU) -> float:
+        """Hub inspection time for one order: the SKU's grading time scaled by quantity and disruptions.
+
+        An unopened return-to-origin parcel (``reported_condition == "rto_sealed"``) gets a seal and label
+        check instead of full grading, at :data:`app.rto.RTO_SEALED_INSPECTION_FACTOR` of that time.
+        """
+        minutes = (
+            sku.inspection_minutes
+            * max(1.0, order.quantity * 0.6)
+            * self.disruptions.inspection_time_multiplier
+        )
+        if order.reported_condition == RTO_SEALED_CONDITION:
+            minutes *= RTO_SEALED_INSPECTION_FACTOR
+        return minutes
+
     def _overflow_carrier_proc(self, rec: OrderRuntimeRecord) -> Any:
         order = rec.order
         hub_id_resolved = self._resolve_hub_id(order)
@@ -1138,11 +1154,7 @@ class ReverseLogisticsSimulator:
             insp_start = self.env.now
             inv.quarantined_units = max(0, inv.quarantined_units - order.quantity)
             inv.in_inspection_units += order.quantity
-            insp_duration = (
-                sku.inspection_minutes
-                * max(1.0, order.quantity * 0.6)
-                * self.disruptions.inspection_time_multiplier
-            )
+            insp_duration = self._inspection_minutes(order, sku)
             yield self.env.timeout(insp_duration)
             hub.inspection_busy_minutes += self.env.now - insp_start
             inv.in_inspection_units = max(0, inv.in_inspection_units - order.quantity)
