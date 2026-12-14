@@ -2180,11 +2180,11 @@
   },
   "n_runs": 120,
   "provenance": {
-    "git_commit": "3dad721",
+    "git_commit": "67d05b2",
     "git_dirty": true,
     "numpy": "2.5.5",
     "python": "3.12.13",
-    "uv_lock_hash": "8fde4dae974adaba"
+    "uv_lock_hash": "62cafeb9dcd23617"
   },
   "results_sha256": "b87f5ff8dfe1bd2522146a4d400476d346ab7181b1323ee992392245f8db7831",
   "results_sha256_by_policy": {

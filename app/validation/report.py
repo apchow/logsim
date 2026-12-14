@@ -35,7 +35,7 @@ def render(checks: list[Check]) -> str:
         "",
         "## Method",
         "",
-        "1. **Hand-computed cases (A–F, J, K).** Tiny networks whose answers were derived on paper *before* running "
+        "1. **Hand-computed cases (A–F, J–L).** Tiny networks whose answers were derived on paper *before* running "
         "the engine. The engine's two random draws (transit-time noise, forward demand) are pinned to "
         "1.0 and 0 so the arithmetic is exact. First decision epoch is at t = 1e-4 min, which is why "
         "completion times carry a 0.0001 offset.",
@@ -45,9 +45,10 @@ def render(checks: list[Check]) -> str:
         f"{PR107_OPTIMUM}). A simulator tour that starts and ends at the hub is a closed TSP tour. "
         "The tour length was recomputed with separate code and matches; OR-tools guided local search "
         "(20 s) reaches 44391 on the same distance table, consistent with the optimum being lower still.",
-        "4. **Driver Hours-of-Service (I1, I2, plus hand cases J, K).** Measured from route events over "
-        "6 policies × 3 seeds, independently of the engine's own counters. I1 must pass; I2 is a "
-        "*known deviation* (a documented limitation) and is shown, not loosened.",
+        "4. **Driver Hours-of-Service (I1, I2, plus hand cases J, K, L).** Measured from route events over "
+        "6 policies × 3 seeds, independently of the engine's own counters. Both must pass. I2 runs "
+        "`storm_tight_sla`, whose weather and carrier delay start while routes are under way; the "
+        "driver re-plans the remaining stops when travel gets slower (case L checks the arithmetic).",
         "",
         "## What this does not validate",
         "",
@@ -55,7 +56,10 @@ def render(checks: list[Check]) -> str:
         "benchmarks (capacity, time windows, fleet size) are *not* applicable and were not run.",
         "- Rules for `ml_risk_scorer`, `ppo_agent` and the OR-Tools dispatcher are not validated here — "
         "only the engine they run on.",
-        "- Disruption overlays (breakdowns, weather, carrier delay) have no hand-computed case yet.",
+        "- Only the weather overlay has a hand-computed case (L); breakdowns, carrier delay, dock and "
+        "labour cuts do not.",
+        "- The mid-route re-plan uses the conditions in force at each stop. If travel gets slower again "
+        "during the last leg, the mandatory drive back can still run over; no seeded run here does.",
         "- The 60-minute SLA grace beyond `promise_window_end_minute` (engine.py `_hub_triage_proc`) is "
         "exercised by case B but is an engine choice, not a published standard.",
         "",

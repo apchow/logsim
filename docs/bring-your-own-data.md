@@ -150,7 +150,7 @@ Unknown keys and negative values are rejected. Your rates become part of the con
 
 - Distances are planar unless you supply `lanes.csv`. Road networks can differ a lot.
 - The simulator is validated against hand-computed cases and a published routing benchmark ([validation](validation.md)), **not against any real operator's outcomes**. Treat absolute numbers as model outputs, and rely mainly on the *differences between policies*.
-- The storm scenario can push a driver past the shift cap after a route has started (known deviation I2), so its figures are somewhat optimistic.
+- When a disruption starts after a route has left, the driver re-checks each remaining pickup against the shift and leaves the ones that no longer fit for a later route. Dock queueing is not predicted.
 
 ## Data privacy
 

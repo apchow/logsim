@@ -17,11 +17,15 @@ def test_check_passes(check) -> None:
 
 
 def test_known_deviations_are_still_deviations() -> None:
-    """If the engine defect is fixed this fails: promote the check to a normal one and drop the note."""
-    deviations = [c for c in CHECKS if c.known_deviation]
-    assert deviations, "no known deviations recorded"
-    for c in deviations:
+    """If an engine defect is fixed this fails: promote the check to a normal one and drop the note."""
+    for c in (c for c in CHECKS if c.known_deviation):
         assert not c.ok, f"{c.case} now passes ({c.actual}); remove its known_deviation flag"
+
+
+def test_storm_hos_is_a_normal_check() -> None:
+    """The storm Hours-of-Service residual (I2) was fixed by the mid-route re-plan; it must stay fixed."""
+    storm = [c for c in CHECKS if c.case.startswith("I2.")]
+    assert storm and not storm[0].known_deviation and storm[0].ok, storm
 
 
 def test_validation_page_is_up_to_date() -> None:

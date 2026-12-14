@@ -25,9 +25,10 @@ from app.domain.entities import (
     PolicyDecision,
     ResourceCalendar,
     Scenario,
+    ScenarioOverlay,
     Vehicle,
 )
-from app.domain.enums import DispositionOutcome, HandlingClass, LocationType
+from app.domain.enums import DispositionOutcome, EventType, HandlingClass, LocationType, OverlayType
 from app.evaluation.kpi import compute_kpis
 from app.simulation.engine import DecisionContext, ReverseLogisticsSimulator
 
@@ -184,8 +185,11 @@ def _run(
     ds: NetworkDataset,
     dispatch: Callable[[DecisionContext, int], list[OrderAssignment]],
     horizon: float = 1440.0,
+    overlays: list[ScenarioOverlay] | None = None,
 ) -> tuple[ReverseLogisticsSimulator, dict[str, float]]:
-    scenario = Scenario(scenario_id="validation", name="validation", horizon_minutes=horizon)
+    scenario = Scenario(
+        scenario_id="validation", name="validation", horizon_minutes=horizon, overlays=overlays or []
+    )
     sim = ReverseLogisticsSimulator(
         ds,
         scenario,
@@ -414,6 +418,44 @@ def case_no_double_booking() -> list[Check]:
     ]
 
 
+def case_hos_replan() -> list[Check]:
+    """Weather doubles transit times while the vehicle is on its first leg: the second stop must be dropped."""
+    c = "L. HOS re-plan mid-route"
+    # HUB→Z1 10 km, Z1→Z2 10 km, Z2→HUB 20 km, 40 km/h. Plan at dispatch (×1.12 noise):
+    # 16.8 + 5.5 + 16.8 + 5.5 + 33.6 + 10 (unload 6+2×2) = 88.2 min, so a 90-min shift accepts it.
+    ds = _network(
+        stops={"Z1": 10.0, "Z2": 20.0},
+        stop_to_stop={("Z1", "Z2"): 10.0},
+        max_shift_minutes=90.0,
+        orders=[_order("O1", "Z1"), _order("O2", "Z2")],
+    )
+    weather = ScenarioOverlay(
+        overlay_type=OverlayType.WEATHER_DISRUPTION, start_minute=10.0, end_minute=1440.0, value=2.0
+    )
+    sim, m = _run(ds, _dispatch_all_first_epoch, overlays=[weather])
+    route_minutes = [
+        float(r.payload["route_minutes"])
+        for r in sim.event_log.records
+        if r.event_type == EventType.VEHICLE_AVAILABLE and "route_minutes" in r.payload
+    ]
+    skipped = [
+        r.order_id
+        for r in sim.event_log.records
+        if r.event_type == EventType.EXCEPTION_RAISED and r.entity_type == "hos_stop_skipped"
+    ]
+    return [
+        Check(c, "constraint_violations", 0.0, m["constraint_violations"], 0,
+              "planned tour 88.2 min fits the 90-min shift, so the dispatch is accepted"),
+        Check(c, "stops skipped by the re-plan", 1.0, float(len(skipped)), 0,
+              "at Z1 (t=20.5) weather is ×2: 20.5 + Z1→Z2 33.6 + 5.5 + Z2→HUB 67.2 + 10 = 136.8 > 90, so O2 is dropped"),
+        Check(c, "route minutes", 58.5, route_minutes[0] if route_minutes else 0.0, 1e-6,
+              "15 out (before the weather) + 5.5 load + 30 back (10 km at ×2) + 8 unload (6+2×1); "
+              "without the re-plan it would be 126 min, 36 over the shift"),
+        Check(c, "completed_orders", 1.0, m["completed_orders"], 0,
+              "O1 served; O2 returns to the queue and the script never re-dispatches it"),
+    ]
+
+
 def run_hand_cases() -> list[Check]:
     out: list[Check] = []
     for fn in (
@@ -425,6 +467,7 @@ def run_hand_cases() -> list[Check]:
         case_do_nothing,
         case_hos_boundary,
         case_no_double_booking,
+        case_hos_replan,
     ):
         out.extend(fn())
     return out

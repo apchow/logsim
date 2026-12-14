@@ -736,8 +736,8 @@
   "config_hash": "e4ba4fb51eff9bee",
   "n_runs": 40,
   "provenance": {
-    "git_commit": "52fcc67",
-    "git_dirty": false,
+    "git_commit": "67d05b2",
+    "git_dirty": true,
     "numpy": "2.5.5",
     "python": "3.12.13",
     "uv_lock_hash": "62cafeb9dcd23617"
