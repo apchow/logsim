@@ -59,7 +59,7 @@ Each table is a `.csv` file (or `.parquet`) with a header row. **Column names ar
 | **either** `created_minute`, `promise_window_start_minute`, `promise_window_end_minute` | yes | minutes from the start of the data |
 | **or** `created_at`, `promise_at` (and optionally `available_at`) | yes | ISO-8601 timestamps **with a timezone**, e.g. `2026-03-02T09:15:00+01:00` |
 | `priority` | no (1) | 1–5 |
-| `requires_safety_segregation`, `return_reason`, `reported_condition`, `true_disposition`, `cancel_minute` | no | `true_disposition` is the inspection outcome, used only to score recovery value |
+| `requires_safety_segregation`, `return_reason`, `reported_condition`, `true_disposition`, `cancel_minute` | no | `true_disposition` is the inspection outcome, used only to score recovery value; `reported_condition=rto_sealed` marks an unopened return-to-origin parcel, which gets a shorter seal-and-label inspection ([Indian COD and RTO pack](india-cod-rto.md)) |
 
 ### Optional (each missing table gets a named default, printed in the report)
 

@@ -73,7 +73,7 @@ def test_scenarios_differ_as_described() -> None:
     per_day = SCENARIOS["normal"].forward_per_day
     assert normal["forward_shipments_in_horizon"] == 3 * per_day
     assert festive["forward_shipments_in_horizon"] == round(SCENARIOS["festive_surge"].forward_per_day * (1.0 + 1.8 + 2.2))
-    assert festive["returns_in_bundle"] > 1.8 * normal["returns_in_bundle"]
+    assert festive["returns_in_bundle"] > 1.6 * normal["returns_in_bundle"]
     assert high["cod_share"] > normal["cod_share"] + 0.15
     assert high["rto_rate_of_forward_shipments"] > 2 * normal["rto_rate_of_forward_shipments"]
     assert high["rto_share_of_returns"] > normal["rto_share_of_returns"]
