@@ -387,9 +387,9 @@ def render_markdown(result: dict[str, Any]) -> str:
         f"- **The baseline `{cfg['baseline']}` is an assumed rule** (static sweeps at 10:00 and 16:00), not "
         "fitted to any real operator's behaviour. Uplift is relative to that assumption only.",
         "- **All data are synthetic.** Driver Hours-of-Service is enforced against a conservative plan of the "
-        "real route (see [validation](../validation.md), J/K/I1). It still overruns in `storm_tight_sla`, "
-        "where disruptions start mid-route: worst vehicle-day 649 min vs the 540 cap (I2), so that "
-        "scenario's figures are somewhat optimistic.",
+        "real route (see [validation](../validation.md), J–L, I1, I2). When weather or carrier delay starts "
+        "mid-route, as in `storm_tight_sla`, the driver drops pickups that no longer fit the shift and "
+        "they go back to the queue, so the 540-minute cap holds there too.",
         "- Uplift: positive = better than baseline. `Holm p` is the Holm-Bonferroni-adjusted paired "
         "t-test p-value, adjusted across all comparisons in the file (policies × scenarios × metrics).",
         "- Not shown: results for any other seeds, real data, or routing providers other than the planar default.",

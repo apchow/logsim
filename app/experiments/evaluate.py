@@ -467,7 +467,7 @@ def render_pilot_markdown(result: dict[str, Any]) -> str:
         *[f"- {d}" for d in bundle["defaults"]],
         *[f"- {n}" for n in result["scenario_notes"]],
         "- Known simulator limits: [validation page](https://github.com/apchow/logsim/blob/main/docs/validation.md) "
-        "(including the storm Hours-of-Service overrun, I2).",
+        "(what is and is not checked).",
         "",
         "Cells are `mean ± half-width of a 95 % Student-t interval across seeds`; uplift columns are paired "
         "differences vs the baseline with Holm-Bonferroni-adjusted p-values.",

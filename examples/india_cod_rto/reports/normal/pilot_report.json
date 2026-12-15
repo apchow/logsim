@@ -736,7 +736,7 @@
   "config_hash": "e4ba4fb51eff9bee",
   "n_runs": 40,
   "provenance": {
-    "git_commit": "52fcc67",
+    "git_commit": "a6f72ed",
     "git_dirty": false,
     "numpy": "2.5.5",
     "python": "3.12.13",

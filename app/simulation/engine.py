@@ -848,6 +848,61 @@ class ReverseLogisticsSimulator:
                     break
         return ordered
 
+    def _conditions_worsened(self, planned: tuple[float, float]) -> bool:
+        """True when travel is now slower than when the route was checked against Hours-of-Service."""
+        return (
+            self.disruptions.transit_time_multiplier > planned[0] + 1e-9
+            or self.disruptions.cross_border_multiplier > planned[1] + 1e-9
+        )
+
+    def _stop_fits_shift(
+        self,
+        vst: VehicleRuntimeStatus,
+        route_start: float,
+        cur_loc: str,
+        rec: OrderRuntimeRecord,
+        stop_loc: str,
+        target_hub_id: str,
+        stops_after: int,
+    ) -> bool:
+        """Can the driver still pick up `rec` and get back to the hub within the shift?
+
+        Uses the conditions in force now, transit noise at its maximum and the same dwell and
+        unloading times as the route, like `_estimate_route_minutes`. Dock queueing is not included.
+        """
+        speed = vst.vehicle.speed_kmph
+        remaining = (
+            self._effective_transit_minutes(cur_loc, stop_loc, speed, noise=self._MAX_TRANSIT_NOISE)
+            + 4.0
+            + 1.5 * rec.order.quantity
+            + self._effective_transit_minutes(stop_loc, target_hub_id, speed, noise=self._MAX_TRANSIT_NOISE)
+            + 6.0
+            + 2.0 * stops_after
+        )
+        elapsed = self.env.now - route_start
+        return vst.worked_minutes_today + elapsed + remaining <= vst.max_shift_minutes
+
+    def _requeue_skipped_stop(self, rec: OrderRuntimeRecord, vehicle_id: str, cur_loc: str) -> None:
+        """Return a stop dropped by the mid-route re-plan to the pending queue."""
+        rec.status = OrderStatus.PENDING
+        rec.assigned_vehicle_id = None
+        if rec.order.order_id not in self._visible_pending_ids:
+            self._visible_pending_ids.append(rec.order.order_id)
+        self.event_log.append(
+            timestamp_minute=self.env.now,
+            event_type=EventType.EXCEPTION_RAISED,
+            entity_id=rec.order.order_id,
+            entity_type="hos_stop_skipped",
+            location_id=cur_loc,
+            order_id=rec.order.order_id,
+            resource_id=vehicle_id,
+            payload={
+                "reason": "driver_hos_replan",
+                "vehicle_id": vehicle_id,
+                "transit_multiplier": round(self.disruptions.transit_time_multiplier, 4),
+            },
+        )
+
     def _vehicle_pickup_route_proc(self, vehicle_id: str, batch: list[OrderRuntimeRecord]) -> Any:
         vst = self.vehicles[vehicle_id]
         veh = vst.vehicle
@@ -889,12 +944,26 @@ class ReverseLogisticsSimulator:
                 },
             )
 
+        # Travel conditions the Hours-of-Service guard planned this route with. If they worsen while
+        # the route is under way (weather, carrier delay, customs), the rest of the tour is re-planned.
+        planned_conditions = (
+            self.disruptions.transit_time_multiplier,
+            self.disruptions.cross_border_multiplier,
+        )
+        served: list[OrderRuntimeRecord] = []
+
         for rec in ordered_stops:
             stop_loc = (
                 rec.order.origin_id
                 if rec.order.origin_id != target_hub_id
                 else rec.order.destination_hub_id
             )
+            if served and self._conditions_worsened(planned_conditions) and not self._stop_fits_shift(
+                vst, start_time, cur_loc, rec, stop_loc, target_hub_id, len(served) + 1
+            ):
+                self._requeue_skipped_stop(rec, vehicle_id, cur_loc)
+                continue
+            served.append(rec)
             dest_zone = stop_loc
             leg_km = self._lane_distance(cur_loc, dest_zone)
             leg_min = self._effective_transit_minutes(cur_loc, dest_zone, veh.speed_kmph)
@@ -929,6 +998,8 @@ class ReverseLogisticsSimulator:
             load_min = 4.0 + 1.5 * rec.order.quantity
             vst.busy_until_minute = max(vst.busy_until_minute, self.env.now + load_min)
             yield self.env.timeout(load_min)
+
+        ordered_stops = served
 
         # Return haul to destination return hub
         return_km = self._lane_distance(cur_loc, target_hub_id)

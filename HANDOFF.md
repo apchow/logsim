@@ -2,7 +2,7 @@
 
 _Update this file at the end of every working session. Newest state first; keep it short._
 
-**Last updated:** 2026-12-14 · branch `feat/india-cod-pack` · see `git log` for the exact commit.
+**Last updated:** 2026-12-14 · branch `fix/storm-hos-replan` · see `git log` for the exact commit.
 
 ## State
 
@@ -14,7 +14,7 @@ Version 0.2.0. Dual-licensed: AGPL-3.0-or-later or commercial.
 |---|---|---|
 | Quickstart in README | Verified end to end, 2026-12-10 | every command run; all tests, ruff, mypy green |
 | Data hygiene | `data/synthetic/` untracked; seed reproduces identical content | `uv run logisticsbt verify-data` vs `data/expected_hashes.json` |
-| Simulator validation | 38/39 checks pass, 1 documented limitation (HOS under mid-route disruptions) | `docs/validation.md` (regenerate: `uv run python -m app.validation`) |
+| Simulator validation | 43/43 checks pass (HOS under mid-route disruptions fixed 2026-12-14) | `docs/validation.md` (regenerate: `uv run python -m app.validation`) |
 | Benchmark | 9 policies × 3 scenarios × 20 seeds, CIs, hashes | `docs/results/benchmark.md` (regenerate: `uv run logisticsbt benchmark`) |
 | API/MCP drift | Tests fail if code and docs disagree | `docs/contracts/*.json`, `tests/test_contracts.py`, `tests/test_smoke_servers.py` |
 | Licensing | AGPL-3.0 `LICENSE` (verbatim from gnu.org, sha256 `0d96a4ff…`) + `COMMERCIAL-LICENSE.md` + `CLA.md`; CI `cla` job enforces the CLA on outside PRs | `.github/workflows/cla.yml` |
@@ -41,13 +41,16 @@ and, if results move, `uv run logisticsbt benchmark` (commit the new `docs/resul
 
 ## Open items (highest value first)
 
-1. **Driver Hours-of-Service: fixed 2026-12-10, one residual.** There were two causes. First, a vehicle looked free
+1. **Driver Hours-of-Service: fixed 2026-12-10; storm residual fixed 2026-12-14.** There were two causes. First, a vehicle looked free
    while queueing for a dock or unloading, so it was dispatched again mid-route. It is now `en_route` until unloaded.
    Second, the guard's `0.55×shortest + 0.45×Σ legs` estimate undercounted tours. The guard and every policy now use
    the engine's own tour plan at worst-case transit noise (`ReverseLogisticsSimulator._estimate_route_minutes`),
    checked once on each vehicle's final batch. Undisturbed: worst vehicle-day 538.8 min (cap 540; it was 1,205).
-   **Residual:** `storm_tight_sla` reaches 648.8 min/day, because disruptions that start mid-route can't be planned
-   for without look-ahead (validation I2). Options: replan or abort routes when a disruption starts, or add a margin.
+   **Storm (I2), fixed 2026-12-14:** `storm_tight_sla` reached 648.8 min/day because weather and carrier delay
+   started mid-route. When travel gets slower than at dispatch, the driver now re-checks each remaining stop against
+   the shift and drops the ones that no longer fit (back to the queue). Worst storm vehicle-day 539.5. Left open: if
+   travel slows again during the last leg, the forced drive back can still overrun (no seeded run does), and dock
+   queueing is not predicted (waits are ≤ 1.5 min in these scenarios).
 2. **OR-Tools uses a conservative HOS bound.** Its linear model can't call the tour planner, so it uses a
    triangle-inequality bound (start→hub + Σ 2·hub→stop). That bound is loose, which is the main reason it fell from
    60 % to 52 % on-time in `baseline_normal` after the HOS fix. Dropping the bound and relying only on the exact
