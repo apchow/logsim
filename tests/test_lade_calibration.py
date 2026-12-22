@@ -140,11 +140,41 @@ def test_full_calibration_on_the_sample_renders_a_page(tmp_path: Path) -> None:
     # Every parcel goes to its real courier, so the per-courier-day counts are reproduced exactly.
     assert rows["pickups_per_courier_day.mean"]["simulated"]["mean"] == 2.75
     assert rows["on_time_by_window_end"]["actual"] == round(9 / 11, 4)
+    # Sample pickups are all between 07:00 and 16:00 and no courier-day is longer than 540 minutes.
+    assert res["actual"]["pickups_outside_driver_day"] == 0.0
+    assert res["actual"]["courier_days_over_shift_cap"] == 0.0
     page = lade.render_page(res)
     assert "not e-commerce returns" in page and "| Picked up by the end of the window | 81.8 % |" in page
     assert ("below the 80 % bar" in page) != fid["meets_bar"]
     again = lade.run_calibration(SAMPLE, tmp_path / "again", seeds=(101, 202))
     assert lade.results_json(again) == lade.results_json(res)  # reproducible
+
+
+def test_wait_diagnosis_does_not_change_the_replay(sl: lade.Slice, tmp_path: Path) -> None:
+    """The counting replay dispatches exactly as plain history_replay, and accounts for every late parcel."""
+    from app.experiments.benchmark import bench_settings
+    from app.experiments.evaluate import adapt_scenarios, auto_horizon
+    from app.experiments.runner import run_single_episode
+    from app.policies.rules.history import HistoryReplayPolicy
+
+    lade.write_bundle(sl, 10.0, tmp_path / "bundle")
+    ds, report = load_bundle(tmp_path / "bundle")
+    horizon = auto_horizon(report)
+    scenario = adapt_scenarios(("baseline_normal",), ds, horizon).scenarios[0]
+    settings, _ = bench_settings(tmp_path / "runs")
+    settings = settings.model_copy(update={"simulation": settings.simulation.model_copy(update={
+        "horizon_minutes": horizon, "decision_interval_minutes": lade.DECISION_INTERVAL_MINUTES,
+        "max_visible_orders": lade.MAX_VISIBLE_ORDERS, "max_vehicles_in_obs": lade.MAX_COURIERS})})
+    plain = HistoryReplayPolicy(report.dispatch_log, lade.DECISION_INTERVAL_MINUTES)
+    counted = lade._diagnosed_replay(report.dispatch_log, lade.DECISION_INTERVAL_MINUTES)
+    for policy in (plain, counted):
+        run_single_episode(dataset=ds, scenario=scenario, policy=policy, seed=101, settings=settings,
+                           experiment_name="t", registry=None, persist_events_to_db=False)
+    assert counted._dispatched == plain._dispatched
+    assert counted.fidelity() == plain.fidelity()
+    assert set(counted.waits) == {k for k, _ in lade.WAIT_REASONS}
+    # Every parcel dispatched late waited at least one decision for some reason.
+    assert sum(counted.waits.values()) >= counted.fidelity()["replayed_late"]
 
 
 def test_fetch_rejects_a_file_with_the_wrong_hash(tmp_path: Path) -> None:

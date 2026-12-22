@@ -80,6 +80,8 @@ MIN_SPEED_KMPH, MAX_SPEED_KMPH = 10.0, 60.0  # the simulator floors speed at 10 
 EARTH_RADIUS_KM = 6371.0088
 DEFAULT_SEEDS = (101, 202, 303, 404, 505)
 FIDELITY_BAR = 0.80
+DRIVER_DAY_HOURS = (6.0, 22.0)  # the simulator's default driver calendar
+DEFAULT_SHIFT_MINUTES = 540.0  # the simulator's default driver shift cap (app.data.bundle)
 
 # Two-wheeler courier (scooter with a top box). Assumed, not in the data.
 VEHICLE: dict[str, Any] = {
@@ -424,7 +426,23 @@ def actual_figures(sl: Slice) -> dict[str, Any]:
     out = _day_figures(pickups)
     lag = [(p - a).total_seconds() / 60.0 for p, a in zip(r["pickup_time"], r["accept_time"], strict=True)]
     out["accept_to_pickup_minutes"] = _dist_summary(lag)
+    hours = [t.hour + t.minute / 60.0 for t in r["pickup_time"]]
+    out["pickups_outside_driver_day"] = round(
+        sum(1 for h in hours if h < DRIVER_DAY_HOURS[0] or h >= DRIVER_DAY_HOURS[1]) / len(hours), 4
+    ) if hours else float("nan")
+    out["courier_days_over_shift_cap"] = _share_over(pickups, DEFAULT_SHIFT_MINUTES)
     return out
+
+
+def _share_over(pickups: pd.DataFrame, cap: float) -> float:
+    """Share of courier-days whose span from first to last pickup is longer than ``cap`` minutes."""
+    p = pickups.dropna(subset=["minute"])
+    if p.empty:
+        return float("nan")
+    day = (p["minute"] // 1440).astype(int)
+    g = p.groupby([p["unit"], day])["minute"]
+    span = g.max() - g.min()
+    return round(float((span > cap).mean()), 4)
 
 
 def _pickup_lonlat(row: Any) -> tuple[float, float]:
@@ -589,10 +607,64 @@ def simulated_pickups(events: pd.DataFrame, orders: pd.DataFrame, stop_minutes: 
     })
 
 
+WAIT_REASONS = (
+    ("beyond_visible", "the backlog was longer than the 50 orders the policy can see, and it was not among them"),
+    ("not_released", "the simulator had not released the order yet (it is created at the decision itself)"),
+    ("courier_out", "the courier was still out on an earlier trip"),
+    ("off_shift", "it was outside the courier's 06:00 to 22:00 day"),
+    ("out_of_hours", "the courier had used up the day's driver hours"),
+    ("trip_too_long", "the trip would have run past the driver's hours or the courier was full"),
+)
+
+
+def _diagnosed_replay(log: dict[str, Any], interval: float) -> Any:
+    """``history_replay`` that also counts, at every decision, why each logged parcel that was due still waited.
+
+    The count is in parcel-decisions: a parcel that waits through three decisions counts three times. Dispatching
+    is unchanged, so the run is the same as plain ``history_replay`` on the same seed.
+    """
+    from app.policies.rules.history import HistoryReplayPolicy
+
+    class DiagnosedReplay(HistoryReplayPolicy):
+        def reset(self, seed: int | None = None) -> None:
+            super().reset(seed)
+            self.waits = {k: 0 for k, _ in WAIT_REASONS}
+
+        def select_action(self, observation: np.ndarray, info: dict[str, Any]) -> np.ndarray:
+            ctx = info["context"]
+            action = super().select_action(observation, info)
+            now = ctx.timestamp_minute
+            visible = {o.order_id for o in ctx.visible_orders}
+            vehicles = {v.vehicle_id: v for v in ctx.vehicles}
+            day_hour = (now % 1440) / 60.0
+            for oid, entry in self.log.items():
+                if oid in self._dispatched or entry.minute > now + 1e-9:
+                    continue
+                if oid not in visible:
+                    over = ctx.total_pending_backlog > len(ctx.visible_orders)
+                    self.waits["beyond_visible" if over else "not_released"] += 1
+                    continue
+                v = vehicles.get(entry.vehicle_id)
+                if v is None:
+                    continue
+                if v.available:
+                    self.waits["trip_too_long"] += 1
+                elif v.remaining_shift_minutes <= 15.0:
+                    self.waits["out_of_hours"] += 1
+                elif day_hour < DRIVER_DAY_HOURS[0] or day_hour >= DRIVER_DAY_HOURS[1]:
+                    self.waits["off_shift"] += 1
+                else:
+                    self.waits["courier_out"] += 1
+            return action
+
+    return DiagnosedReplay(log, interval)
+
+
 @dataclass
 class SimResult:
     per_seed: list[dict[str, Any]] = field(default_factory=list)
     fidelity: dict[str, int] = field(default_factory=dict)
+    waits: dict[str, int] = field(default_factory=dict)
     horizon_minutes: float = 0.0
 
 
@@ -602,7 +674,6 @@ def simulate(bundle_dir: Path, seeds: tuple[int, ...], work_dir: Path) -> SimRes
     from app.experiments.benchmark import bench_settings
     from app.experiments.evaluate import adapt_scenarios, auto_horizon
     from app.experiments.runner import run_single_episode
-    from app.policies.rules.history import HistoryReplayPolicy
 
     ds, report = load_bundle(bundle_dir)
     horizon = auto_horizon(report)
@@ -618,7 +689,7 @@ def simulate(bundle_dir: Path, seeds: tuple[int, ...], work_dir: Path) -> SimRes
                                                  "promise_window_end_minute"}) for o in ds.orders])
     res = SimResult(horizon_minutes=horizon)
     for seed in seeds:
-        policy = HistoryReplayPolicy(report.dispatch_log, DECISION_INTERVAL_MINUTES)
+        policy = _diagnosed_replay(report.dispatch_log, DECISION_INTERVAL_MINUTES)
         run_single_episode(dataset=ds, scenario=scenario, policy=policy, seed=seed, settings=settings,
                            experiment_name="lade_calibration", registry=None, persist_events_to_db=False)
         ev_path = (work_dir / "events" / f"scenario_id={scenario.scenario_id}" / f"policy_id={policy.policy_id}"
@@ -632,6 +703,8 @@ def simulate(bundle_dir: Path, seeds: tuple[int, ...], work_dir: Path) -> SimRes
         res.per_seed.append(figs)
         for k, v in fid.items():
             res.fidelity[k] = res.fidelity.get(k, 0) + int(v)
+        for k, v in policy.waits.items():
+            res.waits[k] = res.waits.get(k, 0) + int(v)
     return res
 
 
@@ -703,6 +776,7 @@ def run_calibration(raw_file: Path, work_dir: Path, seeds: tuple[int, ...] = DEF
         },
         "fidelity": {**fid, "replayed_on_time_share": round(share, 4), "bar": FIDELITY_BAR,
                      "meets_bar": bool(share >= FIDELITY_BAR)},
+        "waits": sim.waits,
         "comparison": compare(actual, sim),
         "assumptions": list(ASSUMPTIONS),
         "tuning_log": [{"change": c, "reason": r} for c, r in TUNING_LOG],
@@ -809,9 +883,28 @@ def render_page(res: dict[str, Any]) -> str:
     else:
         lines.append(
             f"**This is below the {100 * fid['bar']:.0f} % bar the plan set for a faithful replay.** The page "
-            "is left as measured rather than tuned until it passes. The refused attempts above are where the "
-            "simulated couriers could not take a parcel when the real ones did."
+            "is left as measured rather than tuned until it passes."
         )
+    waits = res.get("waits", {})
+    total = sum(waits.values())
+    if total:
+        lines += [
+            "",
+            "Why parcels waited past their logged dispatch time, counted at every decision a parcel was due and "
+            f"still waiting ({total:,} parcel-decisions over all seeds):",
+            "",
+            "| Reason | Parcel-decisions | Share |",
+            "|---|---:|---:|",
+        ]
+        for key, label in WAIT_REASONS:
+            n = waits.get(key, 0)
+            lines.append(f"| {label[0].upper()}{label[1:]} | {n:,} | {100 * n / total:.1f} % |")
+    lines += [
+        "",
+        f"In the data, {100 * act['pickups_outside_driver_day']:.1f} % of pickups fall outside the simulator's "
+        f"06:00 to 22:00 driver day, and {100 * act['courier_days_over_shift_cap']:.1f} % of courier-days run "
+        f"longer than its {DEFAULT_SHIFT_MINUTES:.0f}-minute driver shift from first pickup to last.",
+    ]
     lines += [
         "",
         "## Fitted and measured settings",
