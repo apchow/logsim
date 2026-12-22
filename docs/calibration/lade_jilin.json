@@ -1,0 +1,363 @@
+{
+  "actual": {
+    "accept_to_pickup_minutes": {
+      "mean": 179.1878,
+      "median": 100.0,
+      "n": 9034,
+      "p25": 52.0,
+      "p75": 165.0
+    },
+    "courier_days_over_shift_cap": 0.4315,
+    "inside_window": 0.7544,
+    "on_time_by_window_end": 0.9993,
+    "orders": 9034,
+    "picked_up": 9034,
+    "pickups_outside_driver_day": 0.0002,
+    "pickups_per_courier_day": {
+      "mean": 22.9289,
+      "median": 21.0,
+      "n": 394,
+      "p25": 6.0,
+      "p75": 36.0
+    },
+    "span_minutes_per_courier_day": {
+      "mean": 406.2081,
+      "median": 527.0,
+      "n": 394,
+      "p25": 193.25,
+      "p75": 572.0
+    }
+  },
+  "assumptions": [
+    "LaDe-P is parcel pickup from senders, not e-commerce returns. Each pickup becomes one logsim order that a courier collects at its area of interest (AOI) and brings to one hub.",
+    "LaDe-P records no item condition or disposition, so recovery value, inspection and triage are not scored. Every order uses one placeholder SKU (1 kg, no value).",
+    "Timestamps have no year: 2021 is assumed with UTC+08:00. Minute 0 is local midnight of the first day of the window.",
+    "Slice: the busiest region_id in the Jilin file, the 28 consecutive days with the most pickups there, and its 30 busiest couriers in those days (the simulator's limit on vehicles).",
+    "Locations are projected from longitude and latitude to kilometres with an equirectangular projection around the centroid of the couriers' accept-time GPS points; that centroid is also the hub.",
+    "Each AOI becomes one customer zone at the mean coordinates of its parcels.",
+    "One courier is one vehicle: a two-wheeler with 40 parcels, 60 kg and 0.3 m3 of space (assumed), driving the simulator's default day (06:00 to 22:00) with a driver shift cap fitted from the data (see the tuning log), and based at the hub.",
+    "The dispatch log gives each parcel to its real courier at the real accept time, the only assignment time the data records.",
+    "Roads are the simulator's default: straight-line distance x 1.18. Travel speed is fitted from the data (see the tuning log).",
+    "The simulator loads a one-parcel stop in a fixed 5.5 minutes; this has no setting, so it is compared with the data, not tuned.",
+    "Decisions every 30 minutes, with up to 50 orders visible at each one (the simulator's limit).",
+    "Rows without an accept or pickup time, with a pickup before the accept time, or with a window that ends before it starts are dropped and counted."
+  ],
+  "bundle": {
+    "hub_id": "HUB-R109",
+    "orders": 9034,
+    "projection": {
+      "lat0": 43.806777,
+      "lon0": 126.567331,
+      "method": "equirectangular"
+    },
+    "vehicles": 30,
+    "zones": 195
+  },
+  "cleaning": {
+    "dropped_bad_window": 0,
+    "dropped_no_time": 0,
+    "dropped_pickup_before_accept": 0,
+    "rows_in": 261801,
+    "rows_out": 261801
+  },
+  "comparison": [
+    {
+      "actual": 0.9993,
+      "gap": -0.9384,
+      "kind": "share",
+      "label": "Picked up by the end of the window",
+      "metric": "on_time_by_window_end",
+      "simulated": {
+        "ci95_half_width": 0.003,
+        "mean": 0.0609
+      }
+    },
+    {
+      "actual": 0.7544,
+      "gap": -0.7112,
+      "kind": "share",
+      "label": "Picked up inside the window",
+      "metric": "inside_window",
+      "simulated": {
+        "ci95_half_width": 0.0014,
+        "mean": 0.0432
+      }
+    },
+    {
+      "actual": 22.9289,
+      "gap": -2.4454,
+      "kind": "count",
+      "label": "Pickups per courier-day (mean)",
+      "metric": "pickups_per_courier_day.mean",
+      "simulated": {
+        "ci95_half_width": 0.0617,
+        "mean": 20.4835
+      }
+    },
+    {
+      "actual": 21.0,
+      "gap": -2.0,
+      "kind": "count",
+      "label": "Pickups per courier-day (median)",
+      "metric": "pickups_per_courier_day.median",
+      "simulated": {
+        "ci95_half_width": 0.0,
+        "mean": 19.0
+      }
+    },
+    {
+      "actual": 406.2081,
+      "gap": 118.3754,
+      "kind": "minutes",
+      "label": "Working span per courier-day, minutes (mean)",
+      "metric": "span_minutes_per_courier_day.mean",
+      "simulated": {
+        "ci95_half_width": 2.7899,
+        "mean": 524.5835
+      }
+    },
+    {
+      "actual": 527.0,
+      "gap": 106.3316,
+      "kind": "minutes",
+      "label": "Working span per courier-day, minutes (median)",
+      "metric": "span_minutes_per_courier_day.median",
+      "simulated": {
+        "ci95_half_width": 2.6074,
+        "mean": 633.3316
+      }
+    }
+  ],
+  "fidelity": {
+    "bar": 0.8,
+    "blocked_attempts": 320255,
+    "derived": 0,
+    "derived_dispatched": 0,
+    "logged": 45170,
+    "meets_bar": false,
+    "not_replayed": 598,
+    "replayed_late": 43950,
+    "replayed_on_time": 622,
+    "replayed_on_time_share": 0.0138
+  },
+  "fitted": {
+    "engine_stop_minutes": 5.5,
+    "same_aoi_gap_minutes": {
+      "mean": 8.6903,
+      "median": 7.0,
+      "n": 2738,
+      "p25": 6.0,
+      "p75": 10.0
+    },
+    "shift_cap_minutes": 660.0,
+    "shift_span_p95_minutes": 638.7,
+    "speed_clipped": true,
+    "speed_fitted_kmph": 10.0,
+    "speed_legs": 3844,
+    "speed_median_kmph": 6.0887,
+    "speed_p25_kmph": 3.2713,
+    "speed_p75_kmph": 10.8385
+  },
+  "simulation": {
+    "decision_interval_minutes": 30.0,
+    "horizon_minutes": 44640.0,
+    "max_visible_orders": 50,
+    "per_seed": [
+      {
+        "fidelity": {
+          "blocked_attempts": 63977,
+          "derived": 0,
+          "derived_dispatched": 0,
+          "logged": 9034,
+          "not_replayed": 102,
+          "replayed_late": 8796,
+          "replayed_on_time": 136
+        },
+        "inside_window": 0.0446,
+        "on_time_by_window_end": 0.064,
+        "orders": 9034,
+        "picked_up": 8932,
+        "pickups_per_courier_day": {
+          "mean": 20.5333,
+          "median": 19.0,
+          "n": 435,
+          "p25": 6.0,
+          "p75": 33.0
+        },
+        "seed": 101,
+        "span_minutes_per_courier_day": {
+          "mean": 527.8502,
+          "median": 633.572,
+          "n": 435,
+          "p25": 368.9218,
+          "p75": 720.7036
+        }
+      },
+      {
+        "fidelity": {
+          "blocked_attempts": 64075,
+          "derived": 0,
+          "derived_dispatched": 0,
+          "logged": 9034,
+          "not_replayed": 133,
+          "replayed_late": 8775,
+          "replayed_on_time": 126
+        },
+        "inside_window": 0.0429,
+        "on_time_by_window_end": 0.0607,
+        "orders": 9034,
+        "picked_up": 8901,
+        "pickups_per_courier_day": {
+          "mean": 20.4621,
+          "median": 19.0,
+          "n": 435,
+          "p25": 6.0,
+          "p75": 33.0
+        },
+        "seed": 202,
+        "span_minutes_per_courier_day": {
+          "mean": 524.7271,
+          "median": 631.2363,
+          "n": 435,
+          "p25": 365.2671,
+          "p75": 718.5712
+        }
+      },
+      {
+        "fidelity": {
+          "blocked_attempts": 64087,
+          "derived": 0,
+          "derived_dispatched": 0,
+          "logged": 9034,
+          "not_replayed": 145,
+          "replayed_late": 8768,
+          "replayed_on_time": 121
+        },
+        "inside_window": 0.0441,
+        "on_time_by_window_end": 0.0615,
+        "orders": 9034,
+        "picked_up": 8889,
+        "pickups_per_courier_day": {
+          "mean": 20.4345,
+          "median": 19.0,
+          "n": 435,
+          "p25": 6.0,
+          "p75": 32.0
+        },
+        "seed": 303,
+        "span_minutes_per_courier_day": {
+          "mean": 522.4135,
+          "median": 634.0972,
+          "n": 435,
+          "p25": 368.6905,
+          "p75": 721.0128
+        }
+      },
+      {
+        "fidelity": {
+          "blocked_attempts": 64134,
+          "derived": 0,
+          "derived_dispatched": 0,
+          "logged": 9034,
+          "not_replayed": 119,
+          "replayed_late": 8809,
+          "replayed_on_time": 106
+        },
+        "inside_window": 0.0417,
+        "on_time_by_window_end": 0.0573,
+        "orders": 9034,
+        "picked_up": 8915,
+        "pickups_per_courier_day": {
+          "mean": 20.4472,
+          "median": 19.0,
+          "n": 436,
+          "p25": 6.0,
+          "p75": 33.0
+        },
+        "seed": 404,
+        "span_minutes_per_courier_day": {
+          "mean": 522.5448,
+          "median": 631.4255,
+          "n": 436,
+          "p25": 360.8929,
+          "p75": 719.5918
+        }
+      },
+      {
+        "fidelity": {
+          "blocked_attempts": 63982,
+          "derived": 0,
+          "derived_dispatched": 0,
+          "logged": 9034,
+          "not_replayed": 99,
+          "replayed_late": 8802,
+          "replayed_on_time": 133
+        },
+        "inside_window": 0.0429,
+        "on_time_by_window_end": 0.061,
+        "orders": 9034,
+        "picked_up": 8935,
+        "pickups_per_courier_day": {
+          "mean": 20.5402,
+          "median": 19.0,
+          "n": 435,
+          "p25": 6.0,
+          "p75": 32.5
+        },
+        "seed": 505,
+        "span_minutes_per_courier_day": {
+          "mean": 525.382,
+          "median": 636.3269,
+          "n": 435,
+          "p25": 359.2433,
+          "p75": 720.5129
+        }
+      }
+    ],
+    "policy": "history_replay",
+    "scenario": "baseline_normal",
+    "seeds": [
+      101,
+      202,
+      303,
+      404,
+      505
+    ]
+  },
+  "slice": {
+    "couriers_in_region_window": 46,
+    "couriers_kept": 30,
+    "days": 28,
+    "first_day": "2021-05-23",
+    "last_day": "2021-06-19",
+    "pickups_in_region_window": 9050,
+    "pickups_kept": 9034,
+    "region_id": "109"
+  },
+  "source": {
+    "file": "data/pickup_jl-00000-of-00001-9b430a56a935f284.parquet",
+    "license": "Apache-2.0 (dataset card metadata; the card's prose also says it is for research purposes)",
+    "repo": "Cainiao-AI/LaDe-P",
+    "revision": "f1ddd8dd163028dd5a8ab7d7c83b198ebd2f2167",
+    "sha256": "043bdc91ff0c5906ac810e6097407226bc2c51da68bda6f40727f57aaf2737f9",
+    "size_bytes": 20772658
+  },
+  "tuning_log": [
+    {
+      "change": "Courier speed set to the speed fitted from the data, for every vehicle",
+      "reason": "The simulator's travel time is distance over vehicle speed, and nothing else in the data says how fast couriers move."
+    },
+    {
+      "change": "Driver shift cap set from the data: the 95th percentile courier-day span, rounded up to 30 minutes, between 540 and 960 minutes",
+      "reason": "The first replay on this data ran couriers out of driver hours while the real ones were still picking up: many real courier-days run longer than the simulator's default 540-minute shift from first pickup to last (the share is under How faithfully the record was replayed). The 06:00 to 22:00 driver day already covered the real pickups, so it is kept."
+    }
+  ],
+  "waits": {
+    "beyond_visible": 3226570,
+    "courier_out": 130834,
+    "not_released": 0,
+    "off_shift": 27063,
+    "out_of_hours": 143321,
+    "trip_too_long": 19037
+  }
+}

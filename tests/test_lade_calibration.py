@@ -211,3 +211,14 @@ def test_fetch_failure_says_what_to_do(tmp_path: Path) -> None:
 def test_pinned_source_is_consistent() -> None:
     assert lade.DATASET_REVISION in lade.DATASET_URL and lade.DATASET_FILE in lade.DATASET_URL
     assert len(lade.DATASET_SHA256) == 64 and lade.DATASET_SIZE == 20_772_658
+
+
+def test_committed_page_is_rendered_from_the_committed_results() -> None:
+    """The page in docs/ is exactly what its JSON renders to, so neither was edited by hand."""
+    import json
+
+    docs = Path(__file__).resolve().parents[1] / "docs" / "calibration"
+    res = json.loads((docs / "lade_jilin.json").read_text(encoding="utf-8"))
+    assert lade.render_page(res) == (docs / "lade_jilin.md").read_text(encoding="utf-8")
+    assert lade.results_json(res) == (docs / "lade_jilin.json").read_text(encoding="utf-8")
+    assert res["source"]["sha256"] == lade.DATASET_SHA256

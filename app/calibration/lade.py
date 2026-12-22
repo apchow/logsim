@@ -915,8 +915,10 @@ def render_page(res: dict[str, Any]) -> str:
         lines.append(f"This meets the {100 * fid['bar']:.0f} % bar the plan set for a faithful replay.")
     else:
         lines.append(
-            f"**This is below the {100 * fid['bar']:.0f} % bar the plan set for a faithful replay.** The page "
-            "is left as measured rather than tuned until it passes."
+            f"**This is below the {100 * fid['bar']:.0f} % bar the plan set for a faithful replay.** Only the "
+            "settings in the tuning log were changed, because they are the only ones the data could set. The "
+            "table below shows why the rest of the parcels waited; the simulator's own limits on what it can see "
+            "and how couriers work are not changed here."
         )
     waits = res.get("waits", {})
     total = sum(waits.values())
