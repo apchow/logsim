@@ -32,6 +32,7 @@ import math
 import shutil
 import tempfile
 import urllib.error
+import urllib.parse
 import urllib.request
 from collections.abc import Iterable
 from dataclasses import dataclass, field
@@ -185,6 +186,8 @@ def verify_raw(path: Path, sha256: str = DATASET_SHA256) -> None:
 
 def fetch(data_dir: str | Path, url: str = DATASET_URL, sha256: str = DATASET_SHA256, timeout: float = 120.0) -> Path:
     """Download the pinned LaDe-P Jilin parquet into ``data_dir`` (reused if already there and verified)."""
+    if urllib.parse.urlparse(url).scheme != "https":
+        raise LadeError(f"Refusing to download {url}: only https URLs are fetched")
     dest = raw_path(data_dir)
     if dest.exists():
         verify_raw(dest, sha256)
@@ -195,7 +198,8 @@ def fetch(data_dir: str | Path, url: str = DATASET_URL, sha256: str = DATASET_SH
     try:
         with open(fd, "wb") as out:
             req = urllib.request.Request(url, headers={"User-Agent": "logsim-calibration"})
-            with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310 - fixed https URL
+            # The scheme is checked to be https above, so file: and custom schemes cannot reach urlopen.
+            with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310  # nosec B310
                 shutil.copyfileobj(resp, out)
         verify_raw(tmp, sha256)
         tmp.replace(dest)

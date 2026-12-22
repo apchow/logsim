@@ -204,8 +204,15 @@ def test_fetch_reuses_a_verified_file(tmp_path: Path) -> None:
 
 def test_fetch_failure_says_what_to_do(tmp_path: Path) -> None:
     with pytest.raises(lade.LadeError, match="Download it by hand"):
-        lade.fetch(tmp_path, url="http://127.0.0.1:9/none", timeout=2.0)
+        lade.fetch(tmp_path, url="https://127.0.0.1:9/none", timeout=2.0)
     assert not any(tmp_path.iterdir())  # no partial file left behind
+
+
+@pytest.mark.parametrize("url", ["http://example.org/x.parquet", "file:///etc/passwd", "ftp://example.org/x"])
+def test_fetch_only_follows_https(tmp_path: Path, url: str) -> None:
+    with pytest.raises(lade.LadeError, match="only https"):
+        lade.fetch(tmp_path, url=url)
+    assert not any(tmp_path.iterdir())
 
 
 def test_pinned_source_is_consistent() -> None:
