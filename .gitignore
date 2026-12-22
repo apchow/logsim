@@ -13,6 +13,8 @@ mlruns/
 mlartifacts/
 artifacts/
 data/processed/
+# Downloaded by `logisticsbt calibrate-lade`; never committed
+data/raw/lade_p/
 *.duckdb
 *.duckdb.wal
 .env

@@ -1,0 +1,172 @@
+"""LaDe-P calibration: converter, actual figures and speed fit checked by hand on a 20-row invented sample.
+
+``tests/fixtures/lade_p_sample.csv`` has LaDe-P's columns but invented values (no real rows). Region 7 has 14
+rows (three of them unusable) by couriers 11 and 22 over two days; region 3 has 6 rows. The expected numbers
+below were worked out by hand from that file.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import math
+from pathlib import Path
+
+import pandas as pd
+import pytest
+
+from app.calibration import lade
+from app.data.bundle import load_bundle
+
+ROOT = Path(__file__).resolve().parents[1]
+SAMPLE = ROOT / "tests/fixtures/lade_p_sample.csv"
+
+
+@pytest.fixture(scope="module")
+def sl() -> lade.Slice:
+    df, _ = lade.clean(lade.load_raw(SAMPLE))
+    return lade.select_slice(df)
+
+
+def test_cleaning_drops_and_counts_unusable_rows() -> None:
+    df, st = lade.clean(lade.load_raw(SAMPLE))
+    assert st.as_dict() == {
+        "rows_in": 20,
+        "dropped_no_time": 1,  # order 12 has no pickup time
+        "dropped_pickup_before_accept": 1,  # order 13
+        "dropped_bad_window": 1,  # order 14
+        "rows_out": 17,
+    }
+    assert set(df["order_id"]) == {str(i) for i in range(1, 21)} - {"12", "13", "14"}
+
+
+def test_slice_is_the_busiest_region_and_its_days(sl: lade.Slice) -> None:
+    assert sl.region_id == "7"  # 11 usable rows against region 3's 6
+    assert sl.as_dict() == {
+        "region_id": "7",
+        "first_day": "2021-08-21",
+        "last_day": "2021-08-22",
+        "days": 2,
+        "couriers_in_region_window": 2,
+        "couriers_kept": 2,
+        "pickups_in_region_window": 11,
+        "pickups_kept": 11,
+    }
+
+
+def test_slice_keeps_only_the_busiest_couriers(sl: lade.Slice) -> None:
+    df, _ = lade.clean(lade.load_raw(SAMPLE))
+    one = lade.select_slice(df, max_couriers=1)
+    assert set(one.rows["courier_id"]) == {"11"}  # 6 usable pickups against courier 22's 5
+    assert one.pickups_kept == 6 and one.couriers_in_region_window == 2
+
+
+def test_slice_window_is_the_busiest_run_of_days() -> None:
+    df, _ = lade.clean(lade.load_raw(SAMPLE))
+    one_day = lade.select_slice(df, days=1)
+    assert one_day.first_day.day == 21 and one_day.pickups_kept == 6  # Aug 21: 6 pickups, Aug 22: 5
+
+
+def test_actual_figures_match_hand_count(sl: lade.Slice) -> None:
+    a = lade.actual_figures(sl)
+    # Late: order 4 (10:30 > 10:00) and order 9 (16:00 > 15:05). Early: order 6 (10:30 < 11:00).
+    assert a["on_time_by_window_end"] == round(9 / 11, 4)
+    assert a["inside_window"] == round(8 / 11, 4)
+    # Courier-days: 11 on Aug 21 (4 pickups, 08:30-10:30), 22 on Aug 21 (2, 10:20-10:30),
+    # 11 on Aug 22 (2, 09:00-10:00), 22 on Aug 22 (3, 14:00-16:00).
+    assert a["pickups_per_courier_day"]["mean"] == 2.75 and a["pickups_per_courier_day"]["median"] == 2.5
+    assert a["span_minutes_per_courier_day"]["mean"] == 77.5
+    assert a["span_minutes_per_courier_day"]["median"] == 90.0
+    assert a["accept_to_pickup_minutes"]["median"] == 60.0
+
+
+def test_speed_fit_uses_short_legs_between_different_areas(sl: lade.Slice) -> None:
+    fit = lade.fit_parameters(sl)
+    # Two legs qualify: order 2 -> 3 (0.01 deg of longitude, 20 min) and order 8 -> 11 (0.01 deg of latitude,
+    # 30 min). Gaps over 30 minutes are idle time; same-area pairs (1 -> 2, 5 -> 6) are stop-time samples.
+    leg1 = lade.haversine_km(126.55, 43.84, 126.56, 43.84) * 1.18 / ((20 - 5.5) / 60)
+    leg2 = lade.haversine_km(126.55, 43.85, 126.55, 43.84) * 1.18 / ((30 - 5.5) / 60)
+    assert fit["speed_legs"] == 2
+    assert fit["speed_median_kmph"] == pytest.approx((leg1 + leg2) / 2, abs=1e-3)
+    assert fit["speed_fitted_kmph"] == 10.0 and fit["speed_clipped"] is True  # below the simulator's floor
+    assert fit["same_aoi_gap_minutes"]["n"] == 2 and fit["same_aoi_gap_minutes"]["median"] == 10.0
+
+
+@pytest.mark.parametrize(("lon", "lat"), [(126.60, 43.80), (126.50, 43.90), (126.58, 43.86), (126.40, 43.70)])
+def test_projection_matches_haversine_within_one_percent(lon: float, lat: float) -> None:
+    proj = lade.Projection(lon0=126.55, lat0=43.845)
+    x, y = proj.to_km(lon, lat)
+    true = lade.haversine_km(126.55, 43.845, lon, lat)
+    assert math.hypot(x, y) == pytest.approx(true, rel=0.01)
+
+
+def test_bundle_loads_and_keeps_the_record(sl: lade.Slice, tmp_path: Path) -> None:
+    out = lade.write_bundle(sl, 12.5, tmp_path / "b")
+    assert out["hub_id"] == "HUB-R7" and out["zones"] == 3 and out["vehicles"] == 2 and out["orders"] == 11
+    ds, rep = load_bundle(tmp_path / "b")
+    assert rep.synthetic is False and "dispatch_log" in rep.tables_loaded
+    assert {v.vehicle_id for v in ds.vehicles} == {"C11", "C22"}
+    assert all(v.speed_kmph == 12.5 for v in ds.vehicles)
+    o1 = next(o for o in ds.orders if o.order_id == "P1")
+    # Accepted Aug 21 08:00 local: minute 480 after local midnight of the first day; window 08:00-10:00.
+    assert (o1.created_minute, o1.promise_window_start_minute, o1.promise_window_end_minute) == (480.0, 480.0, 600.0)
+    assert o1.origin_id == "AOI-100" and o1.destination_hub_id == "HUB-R7"
+    assert rep.dispatch_log["P1"].vehicle_id == "C11" and rep.dispatch_log["P1"].minute == 480.0
+    locs = {loc.location_id: loc for loc in ds.locations}
+    # The hub is the accept-GPS centroid (126.55, 43.845): AOI 101 is 0.01 deg east and 0.005 deg south.
+    assert locs["AOI-101"].x_km == pytest.approx(lade.haversine_km(126.55, 43.845, 126.56, 43.845), rel=1e-3)
+    assert locs["AOI-101"].y_km == pytest.approx(-lade.haversine_km(126.55, 43.845, 126.55, 43.84), rel=1e-3)
+
+
+def test_simulated_pickups_take_the_vehicles_first_arrival_after_dispatch() -> None:
+    events = pd.DataFrame([
+        {"event_type": "shipment_dispatched", "timestamp_minute": 100.0, "location_id": "HUB", "order_id": "A", "resource_id": "V1"},
+        {"event_type": "shipment_dispatched", "timestamp_minute": 100.0, "location_id": "HUB", "order_id": "B", "resource_id": "V1"},
+        {"event_type": "vehicle_arrived", "timestamp_minute": 90.0, "location_id": "Z1", "order_id": "X", "resource_id": "V1"},
+        {"event_type": "vehicle_arrived", "timestamp_minute": 120.0, "location_id": "Z1", "order_id": "A", "resource_id": "V1"},
+        {"event_type": "vehicle_arrived", "timestamp_minute": 150.0, "location_id": "HUB", "order_id": None, "resource_id": "V1"},
+    ])
+    orders = pd.DataFrame({"order_id": ["A", "B", "C"], "origin_id": ["Z1", "Z1", "Z2"],
+                           "promise_window_start_minute": [0.0, 0.0, 0.0], "promise_window_end_minute": [200.0] * 3})
+    got = lade.simulated_pickups(events, orders)
+    assert got["minute"].iloc[0] == 125.5 and got["minute"].iloc[1] == 125.5  # same arrival, plus 5.5 min stop
+    assert math.isnan(got["minute"].iloc[2]) and got["unit"].iloc[0] == "V1"
+
+
+def test_full_calibration_on_the_sample_renders_a_page(tmp_path: Path) -> None:
+    res = lade.run_calibration(SAMPLE, tmp_path, seeds=(101, 202))
+    fid = res["fidelity"]
+    assert fid["logged"] == 22 and fid["replayed_on_time"] + fid["replayed_late"] + fid["not_replayed"] == 22
+    rows = {r["metric"]: r for r in res["comparison"]}
+    # Every parcel goes to its real courier, so the per-courier-day counts are reproduced exactly.
+    assert rows["pickups_per_courier_day.mean"]["simulated"]["mean"] == 2.75
+    assert rows["on_time_by_window_end"]["actual"] == round(9 / 11, 4)
+    page = lade.render_page(res)
+    assert "not e-commerce returns" in page and "| Picked up by the end of the window | 81.8 % |" in page
+    assert ("below the 80 % bar" in page) != fid["meets_bar"]
+    again = lade.run_calibration(SAMPLE, tmp_path / "again", seeds=(101, 202))
+    assert lade.results_json(again) == lade.results_json(res)  # reproducible
+
+
+def test_fetch_rejects_a_file_with_the_wrong_hash(tmp_path: Path) -> None:
+    bad = lade.raw_path(tmp_path)
+    bad.write_bytes(b"not the pinned file")
+    with pytest.raises(lade.LadeError, match="SHA-256"):
+        lade.fetch(tmp_path)
+
+
+def test_fetch_reuses_a_verified_file(tmp_path: Path) -> None:
+    data = b"pretend parquet"
+    p = lade.raw_path(tmp_path)
+    p.write_bytes(data)
+    assert lade.fetch(tmp_path, url="https://invalid.example/never-used", sha256=hashlib.sha256(data).hexdigest()) == p
+
+
+def test_fetch_failure_says_what_to_do(tmp_path: Path) -> None:
+    with pytest.raises(lade.LadeError, match="Download it by hand"):
+        lade.fetch(tmp_path, url="http://127.0.0.1:9/none", timeout=2.0)
+    assert not any(tmp_path.iterdir())  # no partial file left behind
+
+
+def test_pinned_source_is_consistent() -> None:
+    assert lade.DATASET_REVISION in lade.DATASET_URL and lade.DATASET_FILE in lade.DATASET_URL
+    assert len(lade.DATASET_SHA256) == 64 and lade.DATASET_SIZE == 20_772_658

@@ -494,6 +494,50 @@ def evaluate(
     console.print(f"[green]Wrote[/green] {md} and {js}")
 
 
+@app.command(name="calibrate-lade")
+def calibrate_lade(
+    data_dir: Annotated[Path, typer.Option("--data-dir", help="Where the pinned LaDe-P parquet is kept (downloaded here if missing)")] = Path("data/raw/lade_p"),
+    raw: Annotated[Path | None, typer.Option("--raw", help="Use this LaDe-P file instead of downloading (parquet, or CSV with the same columns)")] = None,
+    out_dir: Annotated[Path, typer.Option("--out-dir", help="Folder for lade_jilin.md and lade_jilin.json")] = Path("docs/calibration"),
+    seeds: Annotated[str, typer.Option("--seeds", help="Comma-separated simulation seeds")] = "101,202,303,404,505",
+    check: Annotated[bool, typer.Option("--check", help="Regenerate and fail if the committed page or JSON differs")] = False,
+    work_dir: Annotated[Path | None, typer.Option("--work-dir", help="Scratch folder for the bundle and runs (default: a temporary folder)")] = None,
+) -> None:
+    """Calibrate logsim on LaDe-P (Jilin pickups): fit, replay the real dispatches, write the comparison page."""
+    import tempfile
+
+    from app.calibration import lade
+
+    try:
+        src = raw if raw is not None else lade.fetch(data_dir)
+        if raw is None:
+            console.print(f"LaDe-P file {src} matches the pinned SHA-256 {lade.DATASET_SHA256[:12]}...")
+        seed_list = tuple(int(x) for x in seeds.split(",") if x.strip())
+        with tempfile.TemporaryDirectory() as tmp:
+            res = lade.run_calibration(src, work_dir or Path(tmp), seeds=seed_list)
+    except lade.LadeError as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(code=2) from exc
+    page, js = lade.render_page(res), lade.results_json(res)
+    md_path, js_path = out_dir / "lade_jilin.md", out_dir / "lade_jilin.json"
+    fid = res["fidelity"]
+    summary = (
+        f"replayed {100 * fid['replayed_on_time_share']:.1f} % of {fid['logged']} logged dispatches within one "
+        f"decision interval ({'meets' if fid['meets_bar'] else 'below'} the {100 * fid['bar']:.0f} % bar)"
+    )
+    if check:
+        stale = [p for p, text in ((md_path, page), (js_path, js)) if not p.exists() or p.read_text(encoding="utf-8") != text]
+        if stale:
+            console.print(f"[red]Out of date: {', '.join(str(p) for p in stale)}. Run `logisticsbt calibrate-lade`.[/red]")
+            raise typer.Exit(code=1)
+        console.print(f"[green]Calibration page is up to date[/green]: {summary}")
+        return
+    out_dir.mkdir(parents=True, exist_ok=True)
+    md_path.write_text(page, encoding="utf-8")
+    js_path.write_text(js, encoding="utf-8")
+    console.print(f"[green]Wrote {md_path} and {js_path}[/green]: {summary}")
+
+
 @app.command(name="cod-pack")
 def cod_pack(
     out: Annotated[Path, typer.Option("--out", help="Folder to write the bundle to (with --scenario all: one sub-folder per scenario)")] = Path("artifacts/india_cod_rto"),
