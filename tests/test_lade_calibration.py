@@ -150,6 +150,16 @@ def test_full_calibration_on_the_sample_renders_a_page(tmp_path: Path) -> None:
     assert lade.results_json(again) == lade.results_json(res)  # reproducible
 
 
+@pytest.mark.parametrize(("spans", "cap"), [
+    ([], 540.0),             # no data: the simulator's default
+    ([90.0, 90.0], 540.0),   # short days never lower the default
+    ([600.0] * 19 + [700.0], 630.0),  # p95 = 605, rounded up to 30 minutes
+    ([1200.0] * 5, 960.0),   # never past the 06:00 to 22:00 driver day
+])
+def test_shift_cap_follows_the_95th_percentile_day(spans: list[float], cap: float) -> None:
+    assert lade.shift_cap_minutes(spans) == cap
+
+
 def test_wait_diagnosis_does_not_change_the_replay(sl: lade.Slice, tmp_path: Path) -> None:
     """The counting replay dispatches exactly as plain history_replay, and accounts for every late parcel."""
     from app.experiments.benchmark import bench_settings
@@ -159,6 +169,7 @@ def test_wait_diagnosis_does_not_change_the_replay(sl: lade.Slice, tmp_path: Pat
 
     lade.write_bundle(sl, 10.0, tmp_path / "bundle")
     ds, report = load_bundle(tmp_path / "bundle")
+    assert {d.max_shift_minutes for d in ds.drivers} == {540.0}
     horizon = auto_horizon(report)
     scenario = adapt_scenarios(("baseline_normal",), ds, horizon).scenarios[0]
     settings, _ = bench_settings(tmp_path / "runs")

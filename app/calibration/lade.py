@@ -82,6 +82,7 @@ DEFAULT_SEEDS = (101, 202, 303, 404, 505)
 FIDELITY_BAR = 0.80
 DRIVER_DAY_HOURS = (6.0, 22.0)  # the simulator's default driver calendar
 DEFAULT_SHIFT_MINUTES = 540.0  # the simulator's default driver shift cap (app.data.bundle)
+DRIVER_DAY_MINUTES = (DRIVER_DAY_HOURS[1] - DRIVER_DAY_HOURS[0]) * 60.0
 
 # Two-wheeler courier (scooter with a top box). Assumed, not in the data.
 VEHICLE: dict[str, Any] = {
@@ -122,7 +123,7 @@ ASSUMPTIONS: tuple[str, ...] = (
     "around the centroid of the couriers' accept-time GPS points; that centroid is also the hub.",
     "Each AOI becomes one customer zone at the mean coordinates of its parcels.",
     "One courier is one vehicle: a two-wheeler with 40 parcels, 60 kg and 0.3 m3 of space (assumed), driving "
-    "the simulator's default day (06:00 to 22:00, 540 minutes of work) and based at the hub.",
+    "the simulator's default day (06:00 to 22:00) with a driver shift cap fitted from the data (see the tuning log), and based at the hub.",
     "The dispatch log gives each parcel to its real courier at the real accept time, the only assignment time "
     "the data records.",
     f"Roads are the simulator's default: straight-line distance x {ROAD_CIRCUITY}. Travel speed is fitted from "
@@ -140,6 +141,14 @@ TUNING_LOG: tuple[tuple[str, str], ...] = (
         "Courier speed set to the speed fitted from the data, for every vehicle",
         "The simulator's travel time is distance over vehicle speed, and nothing else in the data says how "
         "fast couriers move.",
+    ),
+    (
+        "Driver shift cap set from the data: the 95th percentile courier-day span, rounded up to 30 minutes, "
+        "between 540 and 960 minutes",
+        "The first replay on this data ran couriers out of driver hours while the real ones were still picking "
+        "up: many real courier-days run longer than the simulator's default 540-minute shift from first pickup "
+        "to last (the share is under How faithfully the record was replayed). The 06:00 to 22:00 driver day "
+        "already covered the real pickups, so it is kept.",
     ),
 )
 
@@ -478,7 +487,10 @@ def fit_parameters(sl: Slice) -> dict[str, Any]:
         prev = row
     raw_speed = float(np.median(speeds)) if speeds else float("nan")
     fitted = MIN_SPEED_KMPH if math.isnan(raw_speed) else min(MAX_SPEED_KMPH, max(MIN_SPEED_KMPH, raw_speed))
+    spans = _courier_day_spans(sl)
     return {
+        "shift_span_p95_minutes": round(float(np.percentile(spans, 95)), 4) if spans else float("nan"),
+        "shift_cap_minutes": shift_cap_minutes(spans),
         "speed_legs": len(speeds),
         "speed_median_kmph": round(raw_speed, 4),
         "speed_p25_kmph": round(float(np.percentile(speeds, 25)), 4) if speeds else float("nan"),
@@ -488,6 +500,24 @@ def fit_parameters(sl: Slice) -> dict[str, Any]:
         "same_aoi_gap_minutes": _dist_summary(same_aoi_gaps),
         "engine_stop_minutes": ENGINE_STOP_MINUTES,
     }
+
+
+def _courier_day_spans(sl: Slice) -> list[float]:
+    """Minutes from each courier-day's first pickup to its last."""
+    r = sl.rows
+    day = [t.date() for t in r["pickup_time"]]
+    mins = [_minutes(t, sl.first_day) for t in r["pickup_time"]]
+    g = pd.DataFrame({"c": r["courier_id"].astype(str).to_numpy(), "d": day, "m": mins}).groupby(["c", "d"])["m"]
+    return [float(x) for x in (g.max() - g.min())]
+
+
+def shift_cap_minutes(spans: list[float]) -> float:
+    """Driver shift cap: the 95th percentile courier-day span rounded up to 30 minutes, kept between the
+    simulator's default (540) and its 06:00 to 22:00 driver day (960)."""
+    if not spans:
+        return DEFAULT_SHIFT_MINUTES
+    p95 = float(np.percentile(spans, 95))
+    return float(min(DRIVER_DAY_MINUTES, max(DEFAULT_SHIFT_MINUTES, math.ceil(p95 / 30.0) * 30.0)))
 
 
 # --------------------------------------------------------------------------------------------------------------
@@ -503,7 +533,8 @@ def _write_csv(path: Path, header: list[str], rows: list[list[Any]]) -> None:
     pd.DataFrame(rows, columns=header).to_csv(path, index=False, lineterminator="\n")
 
 
-def write_bundle(sl: Slice, speed_kmph: float, out_dir: str | Path) -> dict[str, Any]:
+def write_bundle(sl: Slice, speed_kmph: float, out_dir: str | Path,
+                 shift_minutes: float = DEFAULT_SHIFT_MINUTES) -> dict[str, Any]:
     """Write the slice as a logsim bundle with a dispatch log; return what was written."""
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
@@ -546,6 +577,8 @@ def write_bundle(sl: Slice, speed_kmph: float, out_dir: str | Path) -> dict[str,
     _write_csv(out / "orders.csv", ["order_id", "sku_id", "quantity", "origin_id", "destination_hub_id",
                "created_minute", "promise_window_start_minute", "promise_window_end_minute", "return_reason",
                "reported_condition", "priority"], order_rows)
+    _write_csv(out / "drivers.csv", ["driver_id", "assigned_vehicle_id", "max_shift_minutes", "calendar_id"],
+               [[f"DRV-C{c}", f"C{c}", _fmt(shift_minutes), "cal_driver_day"] for c in couriers])
     _write_csv(out / "dispatch_log.csv", ["order_id", "vehicle_id", "dispatch_minute"], log_rows)
     manifest = {
         "name": f"lade_p_jilin_region{sl.region_id}",
@@ -753,7 +786,7 @@ def run_calibration(raw_file: Path, work_dir: Path, seeds: tuple[int, ...] = DEF
     actual = actual_figures(sl)
     fit = fit_parameters(sl)
     bundle_dir = work_dir / "bundle"
-    written = write_bundle(sl, fit["speed_fitted_kmph"], bundle_dir)
+    written = write_bundle(sl, fit["speed_fitted_kmph"], bundle_dir, fit["shift_cap_minutes"])
     sim = simulate(bundle_dir, seeds, work_dir / "runs")
     fid = sim.fidelity
     share = fid["replayed_on_time"] / fid["logged"] if fid.get("logged") else float("nan")
@@ -918,6 +951,9 @@ def render_page(res: dict[str, Any]) -> str:
         f"{_show(fit['same_aoi_gap_minutes']['median'], 'minutes')} minutes over "
         f"{fit['same_aoi_gap_minutes']['n']:,} pairs; the simulator uses a fixed {fit['engine_stop_minutes']:g} "
         "minutes per one-parcel stop and has no setting to change it.",
+        f"- Driver shift: 95 % of real courier-days span at most "
+        f"{_show(fit['shift_span_p95_minutes'], 'minutes')} minutes from first pickup to last. Cap set to "
+        f"**{fit['shift_cap_minutes']:g} minutes** (the simulator's default is {DEFAULT_SHIFT_MINUTES:g}).",
         "",
         "## Tuning log",
         "",
