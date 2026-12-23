@@ -180,10 +180,13 @@ jobs:
           python-version: "3.12"
       - name: Bandit (Python static analysis, medium and high)
         run: uvx bandit -r app -ll
-      - name: pip-audit (locked Python dependencies, no ignored advisories)
+      - name: pip-audit (locked Python dependencies, one ignored advisory)
+        # GHSA-rr9w-vmjp-9cg9 is in Pillow 13.0.0, which logsim only gets through another package, and Pillow has
+        # no fixed release yet. Skipped on Apoorv's decision (Dec 23, 2026). Remove this ignore once Pillow ships
+        # a fix and the lock file is updated to it.
         run: |
           uv export --frozen --all-extras --no-hashes --no-emit-project > /tmp/requirements.txt
-          uvx pip-audit -r /tmp/requirements.txt --disable-pip --no-deps
+          uvx pip-audit -r /tmp/requirements.txt --disable-pip --no-deps --ignore-vuln GHSA-rr9w-vmjp-9cg9
       - uses: actions/setup-node@v4
         with:
           node-version: 24

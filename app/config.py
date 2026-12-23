@@ -17,7 +17,7 @@ class SimulationSettings(BaseModel):
 
     horizon_minutes: float = Field(default=4320.0, gt=0)  # 3 days default fast demo, 7 days configurable
     decision_interval_minutes: float = Field(default=60.0, gt=0)
-    max_visible_orders: int = Field(default=10, ge=1, le=50)
+    max_visible_orders: int = Field(default=10, ge=1, le=1000)
     max_vehicles_in_obs: int = Field(default=6, ge=1, le=30)
     overflow_carrier_cost_per_order: float = Field(default=42.0, ge=0)
     overflow_carrier_transit_minutes: float = Field(default=240.0, ge=0)

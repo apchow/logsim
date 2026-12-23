@@ -117,6 +117,35 @@ def test_bundle_loads_and_keeps_the_record(sl: lade.Slice, tmp_path: Path) -> No
     assert locs["AOI-101"].y_km == pytest.approx(-lade.haversine_km(126.55, 43.845, 126.55, 43.84), rel=1e-3)
 
 
+def test_bundle_gives_exact_lanes_between_every_pair_of_places(sl: lade.Slice, tmp_path: Path) -> None:
+    out = lade.write_bundle(sl, 12.0, tmp_path / "b")
+    # Hub and 3 zones: 4 x 3 ordered pairs.
+    assert out["lanes"] == 12
+    ds, _ = load_bundle(tmp_path / "b")
+    locs = {loc.location_id: loc for loc in ds.locations}
+    lanes = {(ln.origin_id, ln.destination_id): ln for ln in ds.lanes}
+    assert len(lanes) == 12 and all((b, a) in lanes for a, b in lanes)
+    for (a, b), ln in lanes.items():
+        straight = math.hypot(locs[a].x_km - locs[b].x_km, locs[a].y_km - locs[b].y_km)
+        assert ln.distance_km == pytest.approx(straight * lade.ROAD_CIRCUITY, abs=2e-3)
+        assert ln.base_transit_minutes == pytest.approx(ln.distance_km / 12.0 * 60.0, abs=2e-3)
+    # The sample's zones are about a kilometre apart, so the lanes are shorter than the simulator's
+    # 1.5 km floor for hops without lanes; the lanes keep them short.
+    short = [ln for ln in lanes.values() if ln.distance_km < lade.SHORT_HOP_FLOOR_KM]
+    assert short and out["lanes_under_hop_floor"] == round(len(short) / 12, 4)
+
+
+def test_replay_sees_the_whole_backlog() -> None:
+    from app.config import SimulationSettings
+
+    assert lade.MAX_VISIBLE_ORDERS == 1000
+    assert SimulationSettings(max_visible_orders=lade.MAX_VISIBLE_ORDERS).max_visible_orders == 1000
+    # The default every other run uses is unchanged, so benchmark and example hashes stay the same.
+    assert SimulationSettings().max_visible_orders == 10
+    with pytest.raises(ValueError):
+        SimulationSettings(max_visible_orders=1001)
+
+
 def test_simulated_pickups_take_the_vehicles_first_arrival_after_dispatch() -> None:
     events = pd.DataFrame([
         {"event_type": "shipment_dispatched", "timestamp_minute": 100.0, "location_id": "HUB", "order_id": "A", "resource_id": "V1"},
@@ -186,6 +215,8 @@ def test_wait_diagnosis_does_not_change_the_replay(sl: lade.Slice, tmp_path: Pat
     assert set(counted.waits) == {k for k, _ in lade.WAIT_REASONS}
     # Every parcel dispatched late waited at least one decision for some reason.
     assert sum(counted.waits.values()) >= counted.fidelity()["replayed_late"]
+    # The replay sees the whole backlog, so no parcel ever waits because it was out of view.
+    assert counted.waits["beyond_visible"] == 0 and counted.max_backlog <= lade.MAX_VISIBLE_ORDERS
 
 
 def test_fetch_rejects_a_file_with_the_wrong_hash(tmp_path: Path) -> None:

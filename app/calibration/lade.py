@@ -73,7 +73,8 @@ UTC_OFFSET = "+08:00"  # China Standard Time, no daylight saving
 WINDOW_DAYS = 28
 MAX_COURIERS = 30  # the simulator's observation holds at most 30 vehicles
 DECISION_INTERVAL_MINUTES = 30.0
-MAX_VISIBLE_ORDERS = 50  # most orders a policy can see at one decision (the simulator's upper limit)
+MAX_VISIBLE_ORDERS = 1000  # most orders the replay sees at one decision (the simulator's upper limit)
+SHORT_HOP_FLOOR_KM = 1.5  # without lanes the simulator counts any hop between two places as at least this
 ROAD_CIRCUITY = 1.18  # the simulator's default road-over-straight-line factor when no lanes are given
 ENGINE_STOP_MINUTES = 4.0 + 1.5 * 1  # the simulator's fixed loading dwell for a one-parcel stop
 MAX_LEG_GAP_MINUTES = 30.0  # longer gaps between pickups are treated as idle time, not travel
@@ -127,12 +128,13 @@ ASSUMPTIONS: tuple[str, ...] = (
     "the simulator's default day (06:00 to 22:00) with a driver shift cap fitted from the data (see the tuning log), and based at the hub.",
     "The dispatch log gives each parcel to its real courier at the real accept time, the only assignment time "
     "the data records.",
-    f"Roads are the simulator's default: straight-line distance x {ROAD_CIRCUITY}. Travel speed is fitted from "
-    "the data (see the tuning log).",
+    f"Roads are straight-line distance x {ROAD_CIRCUITY} (the simulator's default factor) between zone centres, "
+    "given to the simulator as lanes between every pair of places. Travel speed is fitted from the data (see the "
+    "tuning log).",
     f"The simulator loads a one-parcel stop in a fixed {ENGINE_STOP_MINUTES:g} minutes; this has no setting, so "
     "it is compared with the data, not tuned.",
-    f"Decisions every {DECISION_INTERVAL_MINUTES:g} minutes, with up to {MAX_VISIBLE_ORDERS} orders visible at "
-    "each one (the simulator's limit).",
+    f"Decisions every {DECISION_INTERVAL_MINUTES:g} minutes, with up to {MAX_VISIBLE_ORDERS} orders visible to "
+    "the replay at each one (the simulator's limit), more than the longest backlog in these runs.",
     "Rows without an accept or pickup time, with a pickup before the accept time, or with a window that ends "
     "before it starts are dropped and counted.",
 )
@@ -150,6 +152,19 @@ TUNING_LOG: tuple[tuple[str, str], ...] = (
         "up: many real courier-days run longer than the simulator's default 540-minute shift from first pickup "
         "to last (the share is under How faithfully the record was replayed). The 06:00 to 22:00 driver day "
         "already covered the real pickups, so it is kept.",
+    ),
+    (
+        f"Orders visible to the replay at each decision raised from 50 to {MAX_VISIBLE_ORDERS} (the simulator's "
+        "upper limit was raised from 50 for this)",
+        "The policy sees only the most urgent orders across all couriers. With 50, the backlog was longer than "
+        "that, so couriers who were free could not see their own parcels that were due; this was 91 % of all "
+        "the waits in the first replay.",
+    ),
+    (
+        "Distances given to the simulator as lanes between every pair of zones and the hub",
+        f"Without lanes the simulator counts every hop as at least {SHORT_HOP_FLOOR_KM:g} km, and many hops here "
+        "are shorter (the share is under Fitted and measured settings), so each stop cost travel time real "
+        "couriers don't spend.",
     ),
 )
 
@@ -550,8 +565,10 @@ def write_bundle(sl: Slice, speed_kmph: float, out_dir: str | Path,
     aoi = r.groupby("aoi_id", sort=True)[["lng", "lat"]].mean()
     loc_rows: list[list[Any]] = [[hub_id, f"Region {sl.region_id} hub", "return_hub", "0", "0", 4, 4, 0, 100000,
                                   "cal_hub_shift"]]
+    points: dict[str, tuple[float, float]] = {hub_id: (0.0, 0.0)}
     for aoi_id, ll in aoi.iterrows():
         x, y = proj.to_km(float(ll["lng"]), float(ll["lat"]))
+        points[f"AOI-{aoi_id}"] = (round(x, 4), round(y, 4))
         loc_rows.append([f"AOI-{aoi_id}", f"AOI {aoi_id}", "customer_zone", _fmt(round(x, 4)), _fmt(round(y, 4)),
                          0, 0, 0, 0, "cal_standard"])
     _write_csv(out / "locations.csv", ["location_id", "name", "location_type", "x_km", "y_km", "dock_count",
@@ -583,6 +600,18 @@ def write_bundle(sl: Slice, speed_kmph: float, out_dir: str | Path,
                "reported_condition", "priority"], order_rows)
     _write_csv(out / "drivers.csv", ["driver_id", "assigned_vehicle_id", "max_shift_minutes", "calendar_id"],
                [[f"DRV-C{c}", f"C{c}", _fmt(shift_minutes), "cal_driver_day"] for c in couriers])
+    lane_rows: list[list[Any]] = []
+    lane_km: list[float] = []
+    ids = sorted(points)
+    for a in ids:
+        for b in ids:
+            if a == b:
+                continue
+            km = round(math.hypot(points[a][0] - points[b][0], points[a][1] - points[b][1]) * ROAD_CIRCUITY, 3)
+            lane_km.append(km)
+            lane_rows.append([f"L-{a}-{b}", a, b, _fmt(km), _fmt(round(km / speed_kmph * 60.0, 3)), "0"])
+    _write_csv(out / "lanes.csv", ["lane_id", "origin_id", "destination_id", "distance_km",
+               "base_transit_minutes", "cost_per_km"], lane_rows)
     _write_csv(out / "dispatch_log.csv", ["order_id", "vehicle_id", "dispatch_minute"], log_rows)
     manifest = {
         "name": f"lade_p_jilin_region{sl.region_id}",
@@ -597,7 +626,11 @@ def write_bundle(sl: Slice, speed_kmph: float, out_dir: str | Path,
         "assumptions": list(ASSUMPTIONS),
     }
     (out / "bundle.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    arr = np.asarray(lane_km, dtype=float)
     return {"hub_id": hub_id, "zones": len(aoi), "vehicles": len(couriers), "orders": len(order_rows),
+            "lanes": len(lane_rows),
+            "lane_km_median": round(float(np.median(arr)), 3) if arr.size else float("nan"),
+            "lanes_under_hop_floor": round(float((arr < SHORT_HOP_FLOOR_KM).mean()), 4) if arr.size else float("nan"),
             "projection": manifest["projection"]}
 
 
@@ -645,7 +678,7 @@ def simulated_pickups(events: pd.DataFrame, orders: pd.DataFrame, stop_minutes: 
 
 
 WAIT_REASONS = (
-    ("beyond_visible", "the backlog was longer than the 50 orders the policy can see, and it was not among them"),
+    ("beyond_visible", "the backlog was longer than the orders the policy can see, and it was not among them"),
     ("not_released", "the simulator had not released the order yet (it is created at the decision itself)"),
     ("courier_out", "the courier was still out on an earlier trip"),
     ("off_shift", "it was outside the courier's 06:00 to 22:00 day"),
@@ -666,11 +699,14 @@ def _diagnosed_replay(log: dict[str, Any], interval: float) -> Any:
         def reset(self, seed: int | None = None) -> None:
             super().reset(seed)
             self.waits = {k: 0 for k, _ in WAIT_REASONS}
+            self.waits_hidden_courier_free = 0
+            self.max_backlog = 0
 
         def select_action(self, observation: np.ndarray, info: dict[str, Any]) -> np.ndarray:
             ctx = info["context"]
             action = super().select_action(observation, info)
             now = ctx.timestamp_minute
+            self.max_backlog = max(self.max_backlog, ctx.total_pending_backlog)
             visible = {o.order_id for o in ctx.visible_orders}
             vehicles = {v.vehicle_id: v for v in ctx.vehicles}
             day_hour = (now % 1440) / 60.0
@@ -680,6 +716,9 @@ def _diagnosed_replay(log: dict[str, Any], interval: float) -> Any:
                 if oid not in visible:
                     over = ctx.total_pending_backlog > len(ctx.visible_orders)
                     self.waits["beyond_visible" if over else "not_released"] += 1
+                    v = vehicles.get(entry.vehicle_id)
+                    if over and v is not None and v.available:
+                        self.waits_hidden_courier_free += 1
                     continue
                 v = vehicles.get(entry.vehicle_id)
                 if v is None:
@@ -705,7 +744,8 @@ class SimResult:
     horizon_minutes: float = 0.0
 
 
-def simulate(bundle_dir: Path, seeds: tuple[int, ...], work_dir: Path) -> SimResult:
+def simulate(bundle_dir: Path, seeds: tuple[int, ...], work_dir: Path,
+             max_visible: int = MAX_VISIBLE_ORDERS) -> SimResult:
     """Replay the bundle's dispatch log with ``history_replay`` on each seed and measure the three figures."""
     from app.data.bundle import load_bundle
     from app.experiments.benchmark import bench_settings
@@ -719,7 +759,7 @@ def simulate(bundle_dir: Path, seeds: tuple[int, ...], work_dir: Path) -> SimRes
     settings = settings.model_copy(update={"simulation": settings.simulation.model_copy(update={
         "horizon_minutes": horizon,
         "decision_interval_minutes": DECISION_INTERVAL_MINUTES,
-        "max_visible_orders": MAX_VISIBLE_ORDERS,
+        "max_visible_orders": max_visible,
         "max_vehicles_in_obs": MAX_COURIERS,
     })})
     orders = pd.DataFrame([o.model_dump(include={"order_id", "origin_id", "promise_window_start_minute",
@@ -737,6 +777,8 @@ def simulate(bundle_dir: Path, seeds: tuple[int, ...], work_dir: Path) -> SimRes
         figs["seed"] = seed
         fid = policy.fidelity()
         figs["fidelity"] = fid
+        figs["max_backlog"] = int(policy.max_backlog)
+        figs["hidden_while_courier_free"] = int(policy.waits_hidden_courier_free)
         res.per_seed.append(figs)
         for k, v in fid.items():
             res.fidelity[k] = res.fidelity.get(k, 0) + int(v)
@@ -809,6 +851,7 @@ def run_calibration(raw_file: Path, work_dir: Path, seeds: tuple[int, ...] = DEF
             "horizon_minutes": sim.horizon_minutes,
             "decision_interval_minutes": DECISION_INTERVAL_MINUTES,
             "max_visible_orders": MAX_VISIBLE_ORDERS,
+            "max_backlog": max((int(p.get("max_backlog", 0)) for p in sim.per_seed), default=0),
             "per_seed": sim.per_seed,
         },
         "fidelity": {**fid, "replayed_on_time_share": round(share, 4), "bar": FIDELITY_BAR,
@@ -920,9 +963,7 @@ def render_page(res: dict[str, Any]) -> str:
     else:
         lines.append(
             f"**This is below the {100 * fid['bar']:.0f} % bar the plan set for a faithful replay.** Only the "
-            "settings in the tuning log were changed, because they are the only ones the data could set. The "
-            "table below shows why the rest of the parcels waited; the simulator's own limits on what it can see "
-            "and how couriers work are not changed here."
+            "settings in the tuning log were changed. The table below shows why the rest of the parcels waited."
         )
     waits = res.get("waits", {})
     total = sum(waits.values())
@@ -938,6 +979,19 @@ def render_page(res: dict[str, Any]) -> str:
         for key, label in WAIT_REASONS:
             n = waits.get(key, 0)
             lines.append(f"| {label[0].upper()}{label[1:]} | {n:,} | {100 * n / total:.1f} % |")
+    top = max(WAIT_REASONS, key=lambda kv: waits.get(kv[0], 0))[0] if total else ""
+    if top == "courier_out":
+        lines += [
+            "",
+            "Most waits were a courier still out on an earlier trip. In the simulator a courier can't add a stop "
+            "to a trip that is already under way, and every trip ends back at the hub; real couriers add parcels "
+            "to the round they are on.",
+        ]
+    lines += [
+        "",
+        f"The longest backlog at any decision was {sim.get('max_backlog', 0):,} orders; the replay could see up "
+        f"to {sim['max_visible_orders']:,}.",
+    ]
     lines += [
         "",
         f"In the data, {100 * act['pickups_outside_driver_day']:.1f} % of pickups fall outside the simulator's "
@@ -960,6 +1014,9 @@ def render_page(res: dict[str, Any]) -> str:
         f"- Driver shift: 95 % of real courier-days span at most "
         f"{_show(fit['shift_span_p95_minutes'], 'minutes')} minutes from first pickup to last. Cap set to "
         f"**{fit['shift_cap_minutes']:g} minutes** (the simulator's default is {DEFAULT_SHIFT_MINUTES:g}).",
+        f"- Distances: {res['bundle']['lanes']:,} lanes between the zones and the hub, median "
+        f"{res['bundle']['lane_km_median']:.2f} km; {100 * res['bundle']['lanes_under_hop_floor']:.1f} % are under "
+        f"{SHORT_HOP_FLOOR_KM:g} km, which the simulator would count as {SHORT_HOP_FLOOR_KM:g} km without lanes.",
         "",
         "## Tuning log",
         "",
