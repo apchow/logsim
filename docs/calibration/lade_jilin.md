@@ -24,31 +24,35 @@ Actual figures are measured from the data without the simulator. Simulated figur
 
 | Figure | Actual | Simulated | Gap (simulated - actual) |
 |---|---:|---:|---:|
-| Picked up by the end of the window | 99.9 % | 6.1 % ± 0.3 % | -93.8 pts |
-| Picked up inside the window | 75.4 % | 4.3 % ± 0.1 % | -71.1 pts |
-| Pickups per courier-day (mean) | 22.93 | 20.48 ± 0.06 | -2.45 |
-| Pickups per courier-day (median) | 21.00 | 19.00 ± 0.00 | -2.00 |
-| Working span per courier-day, minutes (mean) | 406.2 | 524.6 ± 2.8 | +118.4 |
-| Working span per courier-day, minutes (median) | 527.0 | 633.3 ± 2.6 | +106.3 |
+| Picked up by the end of the window | 99.9 % | 85.2 % ± 0.1 % | -14.8 pts |
+| Picked up inside the window | 75.4 % | 44.4 % ± 0.1 % | -31.0 pts |
+| Pickups per courier-day (mean) | 22.93 | 22.70 ± 0.00 | -0.23 |
+| Pickups per courier-day (median) | 21.00 | 21.00 ± 0.00 | +0.00 |
+| Working span per courier-day, minutes (mean) | 406.2 | 400.0 ± 0.3 | -6.2 |
+| Working span per courier-day, minutes (median) | 527.0 | 510.2 ± 0.3 | -16.8 |
 
 In the data, a courier picks a parcel up a median 100 minutes after accepting it (middle half 52 to 165 minutes). In the simulation the parcel is handed to the courier at the first decision after it is accepted, so how soon the simulated courier gets there depends on whether they are free, the travel time and the stop time.
 
 ## How faithfully the record was replayed
 
-Over all seeds, 622 of 45,170 logged dispatches (1.4 %) were reproduced within one decision interval (30 minutes), 43,950 later and 598 never. The policy tried and was refused 320,255 times (courier still out, over capacity or out of driver hours).
+Over all seeds, 18,406 of 45,170 logged dispatches (40.8 %) were reproduced within one decision interval (30 minutes), 26,764 later and 0 never. The policy tried and was refused 83,005 times (courier still out, over capacity or out of driver hours).
 
-**This is below the 80 % bar the plan set for a faithful replay.** Only the settings in the tuning log were changed, because they are the only ones the data could set. The table below shows why the rest of the parcels waited; the simulator's own limits on what it can see and how couriers work are not changed here.
+**This is below the 80 % bar the plan set for a faithful replay.** Only the settings in the tuning log were changed. The table below shows why the rest of the parcels waited.
 
-Why parcels waited past their logged dispatch time, counted at every decision a parcel was due and still waiting (3,546,825 parcel-decisions over all seeds):
+Why parcels waited past their logged dispatch time, counted at every decision a parcel was due and still waiting (84,160 parcel-decisions over all seeds):
 
 | Reason | Parcel-decisions | Share |
 |---|---:|---:|
-| The backlog was longer than the 50 orders the policy can see, and it was not among them | 3,226,570 | 91.0 % |
-| The simulator had not released the order yet (it is created at the decision itself) | 0 | 0.0 % |
-| The courier was still out on an earlier trip | 130,834 | 3.7 % |
-| It was outside the courier's 06:00 to 22:00 day | 27,063 | 0.8 % |
-| The courier had used up the day's driver hours | 143,321 | 4.0 % |
-| The trip would have run past the driver's hours or the courier was full | 19,037 | 0.5 % |
+| The backlog was longer than the orders the policy can see, and it was not among them | 0 | 0.0 % |
+| The simulator had not released the order yet (it is created at the decision itself) | 1,155 | 1.4 % |
+| The courier was still out on an earlier trip | 69,698 | 82.8 % |
+| It was outside the courier's 06:00 to 22:00 day | 464 | 0.6 % |
+| The courier had used up the day's driver hours | 12,185 | 14.5 % |
+| The trip would have run past the driver's hours or the courier was full | 658 | 0.8 % |
+
+Most waits were a courier still out on an earlier trip. In the simulator a courier can't add a stop to a trip that is already under way, and every trip ends back at the hub; real couriers add parcels to the round they are on.
+
+The longest backlog at any decision was 154 orders; the replay could see up to 1,000.
 
 In the data, 0.0 % of pickups fall outside the simulator's 06:00 to 22:00 driver day, and 43.1 % of courier-days run longer than its 540-minute driver shift from first pickup to last.
 
@@ -57,6 +61,7 @@ In the data, 0.0 % of pickups fall outside the simulator's 06:00 to 22:00 driver
 - Courier speed: median 6.1 km/h over 3,844 legs between pickups at different areas of interest at most 30 minutes apart (middle half 3.3 to 10.8 km/h). Set to **10 km/h** (clipped to the simulator's range).
 - Time between two pickups at the same area of interest: median 7.0 minutes over 2,738 pairs; the simulator uses a fixed 5.5 minutes per one-parcel stop and has no setting to change it.
 - Driver shift: 95 % of real courier-days span at most 638.7 minutes from first pickup to last. Cap set to **660 minutes** (the simulator's default is 540).
+- Distances: 38,220 lanes between the zones and the hub, median 2.03 km; 34.9 % are under 1.5 km, which the simulator would count as 1.5 km without lanes.
 
 ## Tuning log
 
@@ -64,6 +69,8 @@ Every change made to fit the data, with its reason. Nothing else was tuned.
 
 1. Courier speed set to the speed fitted from the data, for every vehicle. The simulator's travel time is distance over vehicle speed, and nothing else in the data says how fast couriers move.
 2. Driver shift cap set from the data: the 95th percentile courier-day span, rounded up to 30 minutes, between 540 and 960 minutes. The first replay on this data ran couriers out of driver hours while the real ones were still picking up: many real courier-days run longer than the simulator's default 540-minute shift from first pickup to last (the share is under How faithfully the record was replayed). The 06:00 to 22:00 driver day already covered the real pickups, so it is kept.
+3. Orders visible to the replay at each decision raised from 50 to 1000 (the simulator's upper limit was raised from 50 for this). The policy sees only the most urgent orders across all couriers. With 50, the backlog was longer than that, so couriers who were free could not see their own parcels that were due; this was 91 % of all the waits in the first replay.
+4. Distances given to the simulator as lanes between every pair of zones and the hub. Without lanes the simulator counts every hop as at least 1.5 km, and many hops here are shorter (the share is under Fitted and measured settings), so each stop cost travel time real couriers don't spend.
 
 ## Assumptions
 
@@ -75,9 +82,9 @@ Every change made to fit the data, with its reason. Nothing else was tuned.
 - Each AOI becomes one customer zone at the mean coordinates of its parcels.
 - One courier is one vehicle: a two-wheeler with 40 parcels, 60 kg and 0.3 m3 of space (assumed), driving the simulator's default day (06:00 to 22:00) with a driver shift cap fitted from the data (see the tuning log), and based at the hub.
 - The dispatch log gives each parcel to its real courier at the real accept time, the only assignment time the data records.
-- Roads are the simulator's default: straight-line distance x 1.18. Travel speed is fitted from the data (see the tuning log).
+- Roads are straight-line distance x 1.18 (the simulator's default factor) between zone centres, given to the simulator as lanes between every pair of places. Travel speed is fitted from the data (see the tuning log).
 - The simulator loads a one-parcel stop in a fixed 5.5 minutes; this has no setting, so it is compared with the data, not tuned.
-- Decisions every 30 minutes, with up to 50 orders visible at each one (the simulator's limit).
+- Decisions every 30 minutes, with up to 1000 orders visible to the replay at each one (the simulator's limit), more than the longest backlog in these runs.
 - Rows without an accept or pickup time, with a pickup before the accept time, or with a window that ends before it starts are dropped and counted.
 
 ## Not checked here
