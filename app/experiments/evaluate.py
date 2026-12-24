@@ -155,7 +155,7 @@ def run_evaluation(
         },
         "dataset_sha256": report.dataset_sha256,
         **({"dispatch_log_sha256": report.dispatch_log_sha256()} if log else {}),
-        "simulation": settings.simulation.model_dump(mode="json"),
+        "simulation": settings.simulation.hashed(),
         "scenario_definitions": {s.scenario_id: s.model_dump(mode="json") for s in adapted.scenarios},
     }
     return {

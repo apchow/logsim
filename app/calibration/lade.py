@@ -166,6 +166,13 @@ TUNING_LOG: tuple[tuple[str, str], ...] = (
         "are shorter (the share is under Fitted and measured settings), so each stop cost travel time real "
         "couriers don't spend.",
     ),
+    (
+        "Couriers can add pickups to the round they are on (the simulator's `add_stops_to_routes_under_way` "
+        "switch, off by default and on only here)",
+        "Without it a courier out on a round can't take a new parcel until they are back at the hub and "
+        "unloaded, which was most of the waits left after the two changes above. Real couriers add parcels to "
+        "the round they are on. A parcel is only added if the longer round still fits the driver's shift.",
+    ),
 )
 
 _TIME_COLUMNS = ("accept_time", "time_window_start", "time_window_end", "pickup_time")
@@ -745,7 +752,7 @@ class SimResult:
 
 
 def simulate(bundle_dir: Path, seeds: tuple[int, ...], work_dir: Path,
-             max_visible: int = MAX_VISIBLE_ORDERS) -> SimResult:
+             max_visible: int = MAX_VISIBLE_ORDERS, add_stops: bool = True) -> SimResult:
     """Replay the bundle's dispatch log with ``history_replay`` on each seed and measure the three figures."""
     from app.data.bundle import load_bundle
     from app.experiments.benchmark import bench_settings
@@ -760,6 +767,7 @@ def simulate(bundle_dir: Path, seeds: tuple[int, ...], work_dir: Path,
         "horizon_minutes": horizon,
         "decision_interval_minutes": DECISION_INTERVAL_MINUTES,
         "max_visible_orders": max_visible,
+        "add_stops_to_routes_under_way": add_stops,
         "max_vehicles_in_obs": MAX_COURIERS,
     })})
     orders = pd.DataFrame([o.model_dump(include={"order_id", "origin_id", "promise_window_start_minute",
@@ -983,9 +991,8 @@ def render_page(res: dict[str, Any]) -> str:
     if top == "courier_out":
         lines += [
             "",
-            "Most waits were a courier still out on an earlier trip. In the simulator a courier can't add a stop "
-            "to a trip that is already under way, and every trip ends back at the hub; real couriers add parcels "
-            "to the round they are on.",
+            "Most waits left were a courier out on a round that could not take the parcel: the round was "
+            "already heading back to the hub, or adding the stop would have run past the driver's shift.",
         ]
     lines += [
         "",

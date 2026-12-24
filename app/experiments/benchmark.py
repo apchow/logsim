@@ -87,7 +87,7 @@ def _config_payload(cfg: BenchmarkConfig, settings: AppSettings) -> dict[str, An
             "orders_per_day": cfg.orders_per_day,
             "dataset_per_seed": True,
         },
-        "simulation": settings.simulation.model_dump(mode="json"),
+        "simulation": settings.simulation.hashed(),
         # model_output_path is machine-specific, so it is excluded from the hashed config
         "rl": {
             k: v

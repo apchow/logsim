@@ -99,7 +99,7 @@ def run_single_episode(
     finished_at = datetime.now(UTC)
     cfg_hash = compute_config_hash(
         {
-            "simulation": settings.simulation.model_dump(mode="json"),
+            "simulation": settings.simulation.hashed(),
             "scenario": scenario.model_dump(mode="json"),
             "policy_id": policy.policy_id,
             "policy_version": policy.policy_version,

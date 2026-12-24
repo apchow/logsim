@@ -251,6 +251,14 @@ class ReverseLogisticsSimulator:
             o.order_id: OrderRuntimeRecord(order=o) for o in self.dataset.orders
         }
         self._visible_pending_ids: list[str] = []
+        # With `add_stops_to_routes_under_way`: the stops a collecting route has still to make, by vehicle.
+        # Pickups added at a decision are appended here and the route process picks them up.
+        self._route_stops: dict[str, list[OrderRuntimeRecord]] = {}
+        self._route_added: dict[str, bool] = {}
+        self._route_added_ids: dict[str, set[str]] = {}
+        self._route_served: dict[str, int] = {}
+        # Where the route's current leg and stop end, and when: (location, minute).
+        self._route_at: dict[str, tuple[str, float]] = {}
         self._step_delta = StepMetricsDelta()
         self._cumulative = StepMetricsDelta()
         self._epoch_index = 0
@@ -344,6 +352,22 @@ class ReverseLogisticsSimulator:
         """
         records = [self._all_orders[oid] for oid in order_ids]
         speed = vst.vehicle.speed_kmph
+        if vst.joinable_hub_id is not None:
+            # Adding to a route under way: the time until its current leg and stop are done, plus the
+            # rest of the route from there with the stops it still has to make.
+            vid = vst.vehicle.vehicle_id
+            rest = self._route_stops.get(vid, []) + [r for r in records if r not in self._route_stops.get(vid, [])]
+            hub = vst.joinable_hub_id
+            cur, until = self._route_at.get(vid, (vst.current_location_id, self.env.now))
+            ordered = self._optimize_stop_sequence(cur, rest, hub)
+            minutes = max(until, self.env.now) - vst.route_started_minute
+            for rec in ordered:
+                stop = rec.order.origin_id if rec.order.origin_id != hub else rec.order.destination_hub_id
+                minutes += self._effective_transit_minutes(cur, stop, speed, noise=self._MAX_TRANSIT_NOISE)
+                minutes += 4.0 + 1.5 * rec.order.quantity
+                cur = stop
+            minutes += self._effective_transit_minutes(cur, hub, speed, noise=self._MAX_TRANSIT_NOISE)
+            return minutes + 6.0 + 2.0 * (len(ordered) + self._route_served.get(vid, 0))
         # The route process returns to the hub of whichever order is first in the batch, and batch
         # order differs between a policy's planning and the guard's check. Take the worst case over
         # the possible target hubs so the estimate does not depend on order.
@@ -779,7 +803,11 @@ class ReverseLogisticsSimulator:
                 veh_batches.setdefault(item.vehicle_id, []).append(rec)
 
         for vid, batch in veh_batches.items():
-            self.vehicles[vid].en_route = True  # reserved immediately, not when the process first runs
+            vst = self.vehicles[vid]
+            if vst.joinable_hub_id is not None:
+                self._add_stops_to_route(vid, batch)
+                continue
+            vst.en_route = True  # reserved immediately, not when the process first runs
             self.env.process(self._vehicle_pickup_route_proc(vid, batch))
 
         self._epoch_index += 1
@@ -797,6 +825,36 @@ class ReverseLogisticsSimulator:
 
         next_ctx = self.build_causal_context()
         return next_ctx, self._step_delta, done
+
+    def _add_stops_to_route(self, vehicle_id: str, batch: list[OrderRuntimeRecord]) -> None:
+        """Give a route that is still collecting more pickups (`add_stops_to_routes_under_way`)."""
+        vst = self.vehicles[vehicle_id]
+        stops = self._route_stops[vehicle_id]
+        for rec in batch:
+            stops.append(rec)
+            self._route_added_ids[vehicle_id].add(rec.order.order_id)
+            sku = self.skus[rec.order.sku_id]
+            vst.route_load_kg += sku.unit_weight_kg * rec.order.quantity
+            vst.route_load_m3 += sku.unit_volume_m3 * rec.order.quantity
+            vst.route_load_units += rec.order.quantity
+            self.event_log.append(
+                timestamp_minute=self.env.now,
+                event_type=EventType.SHIPMENT_DISPATCHED,
+                entity_id=rec.order.order_id,
+                entity_type="shipment",
+                location_id=vst.current_location_id,
+                order_id=rec.order.order_id,
+                resource_id=vehicle_id,
+                payload={
+                    "vehicle_id": vehicle_id,
+                    "origin_id": rec.order.origin_id,
+                    "stop_count": len(stops),
+                    "added_to_route_under_way": True,
+                    "routing_provider": self.routing_provider,
+                    "matrix_sha256": self.route_matrix_sha256,
+                },
+            )
+        self._route_added[vehicle_id] = True
 
     def _optimize_stop_sequence(
         self,
@@ -952,7 +1010,26 @@ class ReverseLogisticsSimulator:
         )
         served: list[OrderRuntimeRecord] = []
 
-        for rec in ordered_stops:
+        # The stops still to make. With `add_stops_to_routes_under_way` the list is shared with
+        # `_add_stops_to_route`, which appends pickups given to this route at later decisions.
+        joins = self.settings.add_stops_to_routes_under_way
+        queue = list(ordered_stops)
+        if joins:
+            self._route_stops[vehicle_id] = queue
+            self._route_added[vehicle_id] = False
+            self._route_added_ids[vehicle_id] = set()
+            self._route_served[vehicle_id] = 0
+            vst.joinable_hub_id = target_hub_id
+            vst.route_started_minute = start_time
+            vst.route_load_kg = sum(self.skus[r.order.sku_id].unit_weight_kg * r.order.quantity for r in batch)
+            vst.route_load_m3 = sum(self.skus[r.order.sku_id].unit_volume_m3 * r.order.quantity for r in batch)
+            vst.route_load_units = sum(r.order.quantity for r in batch)
+
+        while queue:
+            if joins and self._route_added[vehicle_id]:
+                queue[:] = self._optimize_stop_sequence(cur_loc, queue, target_hub_id)
+                self._route_added[vehicle_id] = False
+            rec = queue.pop(0)
             stop_loc = (
                 rec.order.origin_id
                 if rec.order.origin_id != target_hub_id
@@ -964,6 +1041,8 @@ class ReverseLogisticsSimulator:
                 self._requeue_skipped_stop(rec, vehicle_id, cur_loc)
                 continue
             served.append(rec)
+            if joins:
+                self._route_served[vehicle_id] += 1
             dest_zone = stop_loc
             leg_km = self._lane_distance(cur_loc, dest_zone)
             leg_min = self._effective_transit_minutes(cur_loc, dest_zone, veh.speed_kmph)
@@ -979,6 +1058,8 @@ class ReverseLogisticsSimulator:
                     payload={"to_location": dest_zone, "distance_km": leg_km},
                 )
                 vst.busy_until_minute = max(vst.busy_until_minute, self.env.now + leg_min)
+                if joins:
+                    self._route_at[vehicle_id] = (dest_zone, self.env.now + leg_min + 4.0 + 1.5 * rec.order.quantity)
                 yield self.env.timeout(leg_min)
                 total_km += leg_km
                 cur_loc = dest_zone
@@ -993,13 +1074,35 @@ class ReverseLogisticsSimulator:
                     resource_id=vehicle_id,
                     payload={"at_location": cur_loc},
                 )
+            elif joins and rec.order.order_id in self._route_added_ids[vehicle_id]:
+                # A pickup added while the vehicle was already at this place: record the stop as an arrival
+                # so the pickup has a time after its dispatch.
+                self.event_log.append(
+                    timestamp_minute=self.env.now,
+                    event_type=EventType.VEHICLE_ARRIVED,
+                    entity_id=vehicle_id,
+                    entity_type="vehicle",
+                    location_id=cur_loc,
+                    order_id=rec.order.order_id,
+                    resource_id=vehicle_id,
+                    payload={"at_location": cur_loc, "added_stop": True},
+                )
             rec.status = OrderStatus.IN_TRANSIT
             # Dwell / loading time at stop
             load_min = 4.0 + 1.5 * rec.order.quantity
             vst.busy_until_minute = max(vst.busy_until_minute, self.env.now + load_min)
+            if joins:
+                self._route_at[vehicle_id] = (cur_loc, self.env.now + load_min)
             yield self.env.timeout(load_min)
 
         ordered_stops = served
+        if joins:
+            # Heading back: the route takes no more pickups from here.
+            vst.joinable_hub_id = None
+            vst.route_load_kg = vst.route_load_m3 = 0.0
+            vst.route_load_units = 0
+            for d in (self._route_stops, self._route_added, self._route_added_ids, self._route_served, self._route_at):
+                d.pop(vehicle_id, None)
 
         # Return haul to destination return hub
         return_km = self._lane_distance(cur_loc, target_hub_id)

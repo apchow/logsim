@@ -29,10 +29,26 @@ class VehicleRuntimeStatus:
     en_route: bool = False
     dispatched_routes: int = 0
     total_busy_minutes: float = 0.0
+    # Set only with `add_stops_to_routes_under_way`: while a route is still collecting pickups, the hub it
+    # returns to, when it started, and the load already on it. A vehicle with `joinable_hub_id` set can be
+    # given more pickups for that hub.
+    joinable_hub_id: str | None = None
+    route_started_minute: float = 0.0
+    route_load_kg: float = 0.0
+    route_load_m3: float = 0.0
+    route_load_units: int = 0
 
     def is_available_at(self, sim_minute: float, calendar: ResourceCalendar) -> bool:
         """Check availability, breakdown status, shift calendar, and remaining HOS."""
-        if self.broken_down or self.en_route:
+        if self.broken_down:
+            return False
+        if self.joinable_hub_id is not None:
+            # Out on a route that still takes pickups: count the time already spent on it.
+            if not calendar.is_active(sim_minute):
+                return False
+            elapsed = sim_minute - self.route_started_minute
+            return self.worked_minutes_today + elapsed < self.max_shift_minutes - 15.0
+        if self.en_route:
             return False
         if sim_minute < self.busy_until_minute - 1e-6:
             return False
@@ -70,9 +86,16 @@ class ConstraintGuard:
         reasons: list[str] = []
 
         # Track cumulative weight, volume, units, and route minutes per vehicle for this epoch
-        batch_weight: dict[str, float] = {vid: 0.0 for vid in vehicle_states}
-        batch_volume: dict[str, float] = {vid: 0.0 for vid in vehicle_states}
-        batch_units: dict[str, int] = {vid: 0 for vid in vehicle_states}
+        # A route that still takes pickups starts from the load already on it.
+        batch_weight: dict[str, float] = {
+            vid: (v.route_load_kg if v.joinable_hub_id is not None else 0.0) for vid, v in vehicle_states.items()
+        }
+        batch_volume: dict[str, float] = {
+            vid: (v.route_load_m3 if v.joinable_hub_id is not None else 0.0) for vid, v in vehicle_states.items()
+        }
+        batch_units: dict[str, int] = {
+            vid: (v.route_load_units if v.joinable_hub_id is not None else 0) for vid, v in vehicle_states.items()
+        }
         batch_min_est: dict[str, float] = {}
         batch_045_sum: dict[str, float] = {vid: 0.0 for vid in vehicle_states}
         batch_hub_units: dict[str, int] = dict(hub_storage_free)
@@ -122,6 +145,12 @@ class ConstraintGuard:
                 violations += 1
                 why = "broken_down" if vst.broken_down else "unavailable_or_off_shift"
                 reasons.append(f"vehicle_{why}:{veh.vehicle_id}:{order.order_id}")
+                accepted.append(OrderAssignment(order_id=order.order_id, action_type="defer"))
+                continue
+
+            if vst.joinable_hub_id is not None and order.destination_hub_id != vst.joinable_hub_id:
+                violations += 1
+                reasons.append(f"route_returns_to_other_hub:{veh.vehicle_id}:{order.order_id}")
                 accepted.append(OrderAssignment(order_id=order.order_id, action_type="defer"))
                 continue
 
@@ -181,7 +210,7 @@ class ConstraintGuard:
             else:
                 new_min_est = (
                     est_leg_min
-                    if batch_units[veh.vehicle_id] == 0
+                    if veh.vehicle_id not in batch_min_est
                     else min(batch_min_est[veh.vehicle_id], est_leg_min)
                 )
                 new_045_sum = batch_045_sum[veh.vehicle_id] + 0.45 * est_leg_min
