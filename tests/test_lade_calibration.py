@@ -260,3 +260,19 @@ def test_committed_page_is_rendered_from_the_committed_results() -> None:
     assert lade.render_page(res) == (docs / "lade_jilin.md").read_text(encoding="utf-8")
     assert lade.results_json(res) == (docs / "lade_jilin.json").read_text(encoding="utf-8")
     assert res["source"]["sha256"] == lade.DATASET_SHA256
+
+
+def test_bundle_logs_early_parcels_shortly_before_their_window(sl: lade.Slice, tmp_path: Path) -> None:
+    """A parcel accepted long before its window opens is logged HOLD_LEAD_MINUTES before the window opens."""
+    out = lade.write_bundle(sl, 12.0, tmp_path / "held")
+    _, held = load_bundle(tmp_path / "held")
+    lade.write_bundle(sl, 12.0, tmp_path / "plain", hold_lead_minutes=None)
+    ds, plain = load_bundle(tmp_path / "plain")
+    expected = 0
+    for o in ds.orders:
+        want = max(o.created_minute, o.promise_window_start_minute - lade.HOLD_LEAD_MINUTES)
+        assert held.dispatch_log[o.order_id].minute == pytest.approx(want)
+        assert plain.dispatch_log[o.order_id].minute == o.created_minute
+        assert held.dispatch_log[o.order_id].vehicle_id == plain.dispatch_log[o.order_id].vehicle_id
+        expected += want > o.created_minute
+    assert out["held_until_window"] == expected and out["hold_lead_minutes"] == lade.HOLD_LEAD_MINUTES
