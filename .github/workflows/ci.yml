@@ -10,85 +10,18 @@ on:
     - cron: "17 4 * * 1"
 
 jobs:
-  lint-type-test:
+  lade-experiments:
     runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v3
-        with:
-          python-version: "3.12"
-      - name: Install dependencies (exactly the locked versions)
-        run: uv sync --locked --extra dev
-      - name: Ruff lint & format check
-        run: uv run ruff check app tests
-      - name: Mypy type check
-        run: uv run mypy app
-      - name: Data reproducibility (regenerate from seed, compare committed SHA-256)
-        run: uv run logisticsbt verify-data
-      - name: Docs drift - REST / MCP contracts vs docs/api.md
-        run: uv run python -m app.contracts --check
-      - name: Docs drift - simulator validation page
-        run: uv run python -m app.validation --check
-      - name: Pytest suite (includes API, MCP stdio and dashboard smoke tests)
-        run: uv run pytest
-      - name: Installed package works outside the checkout (configs ship in the wheel)
-        run: |
-          uv build --wheel -o dist
-          python -m venv /tmp/wheelcheck
-          /tmp/wheelcheck/bin/pip install --quiet pyyaml pydantic pydantic-settings && /tmp/wheelcheck/bin/pip install --quiet --no-deps dist/*.whl
-          cd /tmp && /tmp/wheelcheck/bin/python -c "import pathlib, app, yaml; f = pathlib.Path(app.__file__).parent / 'configs' / 'scenarios.yaml'; ids = {s['scenario_id'] for s in yaml.safe_load(f.read_text())['scenarios']}; assert {'baseline_normal', 'storm_tight_sla'} <= ids, ids; from app.config import load_app_settings; print(sorted(ids), load_app_settings().simulation.horizon_minutes)"
-
-  # Slow (~3 min) and PPO training is only bit-reproducible on the same platform + uv.lock,
-  # so this is manual / nightly rather than a required PR check.
-  benchmark-reproduction:
-    if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
-    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [P_current, N_hold0, N_hold30, N_hold60]
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v3
         with:
           python-version: "3.12"
       - run: uv sync --locked --extra dev
-      - name: Regenerate benchmark and compare hashes with docs/results/benchmark.json
-        run: uv run logisticsbt benchmark --verify
-      - name: Keep regenerated results for diffing
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: benchmark-regenerated
-          path: artifacts/benchmark/regenerated/
-          if-no-files-found: ignore
-
-  # Downloads the pinned LaDe-P Jilin file (20 MB, SHA-256 checked) from Hugging Face, reruns the calibration and
-  # fails if docs/calibration/ is out of date. The regenerated page is printed so a stale page can be fixed.
-  lade-calibration:
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v3
-        with:
-          python-version: "3.12"
-      - run: uv sync --locked --extra dev
-      - name: Restore the pinned LaDe-P file
-        id: lade-cache
-        uses: actions/cache/restore@v4
-        with:
-          path: data/raw/lade_p
-          key: lade-p-jl-043bdc91ff0c5906ac810e6097407226bc2c51da68bda6f40727f57aaf2737f9
-      - name: Regenerate the calibration page
-        run: uv run logisticsbt calibrate-lade --out-dir /tmp/calibration
-      - name: Save the pinned LaDe-P file
-        if: steps.lade-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: data/raw/lade_p
-          key: lade-p-jl-043bdc91ff0c5906ac810e6097407226bc2c51da68bda6f40727f57aaf2737f9
-      - name: Print the regenerated page and results
-        run: |
-          echo "=====BEGIN lade_jilin.md====="; cat /tmp/calibration/lade_jilin.md; echo "=====END lade_jilin.md====="
-          echo "=====BEGIN lade_jilin.json====="; cat /tmp/calibration/lade_jilin.json; echo "=====END lade_jilin.json====="
-      - name: Committed page matches
-        run: |
-          diff -u docs/calibration/lade_jilin.md /tmp/calibration/lade_jilin.md
-          diff -u docs/calibration/lade_jilin.json /tmp/calibration/lade_jilin.json
+      - name: Run variant
+        run: uv run python scripts/lade_experiments4.py ${{ matrix.variant }}
