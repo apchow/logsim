@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [P_current, N_hold0, N_hold30, N_hold60]
+        variant: [N_hold15, N_hold20, N_hold25]
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v3
