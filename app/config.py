@@ -17,7 +17,7 @@ class SimulationSettings(BaseModel):
 
     horizon_minutes: float = Field(default=4320.0, gt=0)  # 3 days default fast demo, 7 days configurable
     decision_interval_minutes: float = Field(default=60.0, gt=0)
-    max_visible_orders: int = Field(default=10, ge=1, le=50)
+    max_visible_orders: int = Field(default=10, ge=1, le=1000)
     max_vehicles_in_obs: int = Field(default=6, ge=1, le=30)
     overflow_carrier_cost_per_order: float = Field(default=42.0, ge=0)
     overflow_carrier_transit_minutes: float = Field(default=240.0, ge=0)
@@ -27,6 +27,25 @@ class SimulationSettings(BaseModel):
     holding_cost_per_unit_hour: float = Field(default=0.05, ge=0)
     stockout_penalty_per_unit: float = Field(default=25.0, ge=0)
     empty_mile_cost_factor: float = Field(default=0.45, ge=0)
+    # Opt-in: a vehicle out on a pickup route can be given more pickups at a decision and adds them to the
+    # route before it heads back to the hub, the way couriers add parcels to the round they are on. Off by
+    # default, so every existing run is unchanged.
+    add_stops_to_routes_under_way: bool = False
+
+    def hashed(self) -> dict[str, Any]:
+        """The settings as hashed into a config hash.
+
+        Opt-in switches are left out while they are off, so turning a new one into a setting does not change
+        the hash of runs that never use it; once on, it is hashed like any other setting.
+        """
+        data = self.model_dump(mode="json")
+        for key in _OPT_IN_SWITCHES:
+            if not data.get(key):
+                data.pop(key, None)
+        return data
+
+
+_OPT_IN_SWITCHES = ("add_stops_to_routes_under_way",)
 
 
 class RLSettings(BaseModel):

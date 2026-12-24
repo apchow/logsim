@@ -96,7 +96,9 @@ class BasePolicy(ABC):
 
     @staticmethod
     def empty_action(info: dict[str, Any], default_len: int = 10) -> np.ndarray:
-        """Return an all-defer MultiDiscrete action array."""
+        """Return an all-defer MultiDiscrete action array, as long as the environment's order slots."""
+        if isinstance(info.get("max_orders"), int):
+            return np.zeros(int(info["max_orders"]), dtype=np.int64)
         ctx: DecisionContext | None = info.get("context")
         n = max(default_len, len(ctx.visible_orders)) if ctx is not None else default_len
         return np.zeros(n, dtype=np.int64)
