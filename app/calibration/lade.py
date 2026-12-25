@@ -157,10 +157,10 @@ TUNING_LOG: tuple[tuple[str, str], ...] = (
         "to last (the share is under How faithfully the record was replayed). The data's day runs from the first "
         "pickup to the last, but the simulator's driver hours also count the trip out from the hub, the trip "
         "back and unloading, so each real courier-day is counted with those added (at the fitted speed and the "
-        "simulator's unloading time). A cap from the first-to-last span alone (660 minutes) left driver hours "
-        "behind 30 % of the remaining waits; on seeds 101 and 202 counting the hub trips cut that to about 4 % "
-        "and lifted pickups by the end of the window from 95.4 % to about 96 %. The 06:00 to 22:00 driver day "
-        "already covered the real pickups, so it is kept.",
+        "simulator's unloading time). With the cap from the first-to-last span alone (660 minutes), used up driver "
+        "hours were behind 30 % of the remaining waits; with the hub trips counted they are behind none, and on "
+        "the 5 seeds pickups by the end of the window rose from 95.4 % to 95.9 % and inside the window from "
+        "68.4 % to 69.0 %. The 06:00 to 22:00 driver day already covered the real pickups, so it is kept.",
     ),
     (
         f"Orders visible to the replay at each decision raised from 50 to {MAX_VISIBLE_ORDERS} (the simulator's "
