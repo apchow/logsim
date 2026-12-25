@@ -73,6 +73,9 @@ UTC_OFFSET = "+08:00"  # China Standard Time, no daylight saving
 WINDOW_DAYS = 28
 MAX_COURIERS = 30  # the simulator's observation holds at most 30 vehicles
 DECISION_INTERVAL_MINUTES = 30.0
+# A parcel accepted long before its window opens is given to its courier this many minutes before the window
+# opens (one decision interval), not at the accept time. See the tuning log.
+HOLD_LEAD_MINUTES = 30.0
 MAX_VISIBLE_ORDERS = 1000  # most orders the replay sees at one decision (the simulator's upper limit)
 SHORT_HOP_FLOOR_KM = 1.5  # without lanes the simulator counts any hop between two places as at least this
 ROAD_CIRCUITY = 1.18  # the simulator's default road-over-straight-line factor when no lanes are given
@@ -127,7 +130,8 @@ ASSUMPTIONS: tuple[str, ...] = (
     "One courier is one vehicle: a two-wheeler with 40 parcels, 60 kg and 0.3 m3 of space (assumed), driving "
     "the simulator's default day (06:00 to 22:00) with a driver shift cap fitted from the data (see the tuning log), and based at the hub.",
     "The dispatch log gives each parcel to its real courier at the real accept time, the only assignment time "
-    "the data records.",
+    f"the data records, or {HOLD_LEAD_MINUTES:g} minutes before its window opens when that is later (see the "
+    "tuning log). Replayed on time is measured against these logged times.",
     f"Roads are straight-line distance x {ROAD_CIRCUITY} (the simulator's default factor) between zone centres, "
     "given to the simulator as lanes between every pair of places. Travel speed is fitted from the data (see the "
     "tuning log).",
@@ -172,6 +176,17 @@ TUNING_LOG: tuple[tuple[str, str], ...] = (
         "Without it a courier out on a round can't take a new parcel until they are back at the hub and "
         "unloaded, which was most of the waits left after the two changes above. Real couriers add parcels to "
         "the round they are on. A parcel is only added if the longer round still fits the driver's shift.",
+    ),
+    (
+        f"A parcel accepted long before its window opens is logged to its courier {HOLD_LEAD_MINUTES:g} minutes "
+        "(one decision interval) before the window opens, not at the accept time",
+        "With dispatch at the accept time, about half the simulated pickups came before the window opened, "
+        "against about a quarter in the data: real couriers take a parcel early and collect it near its window "
+        "(the median accept-to-pickup time is under Fitted and measured settings). On seeds 101 and 202, "
+        "logging at the window start put 93 % of pickups inside the window, 30 minutes before it 69 % and 60 "
+        "minutes before it 50 %, against 75 % in the data; any lead under 30 minutes gives the same as none, "
+        "because decisions come every 30 minutes. 30 minutes came closest to the data; 60 minutes picked up "
+        "slightly more by the end of the window (96.3 % against 95.5 %) but put only half inside it.",
     ),
 )
 
@@ -560,8 +575,13 @@ def _write_csv(path: Path, header: list[str], rows: list[list[Any]]) -> None:
 
 
 def write_bundle(sl: Slice, speed_kmph: float, out_dir: str | Path,
-                 shift_minutes: float = DEFAULT_SHIFT_MINUTES) -> dict[str, Any]:
-    """Write the slice as a logsim bundle with a dispatch log; return what was written."""
+                 shift_minutes: float = DEFAULT_SHIFT_MINUTES,
+                 hold_lead_minutes: float | None = HOLD_LEAD_MINUTES) -> dict[str, Any]:
+    """Write the slice as a logsim bundle with a dispatch log; return what was written.
+
+    Each parcel is logged to its real courier at the real accept time or, when that is earlier,
+    ``hold_lead_minutes`` before its window opens. ``None`` logs every parcel at its accept time.
+    """
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     r = sl.rows
@@ -594,6 +614,7 @@ def write_bundle(sl: Slice, speed_kmph: float, out_dir: str | Path,
 
     order_rows: list[list[Any]] = []
     log_rows: list[list[Any]] = []
+    held = 0
     for row in r.itertuples(index=False):
         oid = f"P{row.order_id}"
         created = _minutes(row.accept_time, anchor)
@@ -601,7 +622,9 @@ def write_bundle(sl: Slice, speed_kmph: float, out_dir: str | Path,
         end = _minutes(row.time_window_end, anchor)
         order_rows.append([oid, "PARCEL", 1, f"AOI-{row.aoi_id}", hub_id, _fmt(created), _fmt(max(0.0, start)),
                            _fmt(max(0.0, end, start)), "parcel_pickup", "sealed_parcel", 1])
-        log_rows.append([oid, f"C{row.courier_id}", _fmt(created)])
+        dispatch = created if hold_lead_minutes is None else max(created, start - hold_lead_minutes)
+        held += dispatch > created
+        log_rows.append([oid, f"C{row.courier_id}", _fmt(dispatch)])
     _write_csv(out / "orders.csv", ["order_id", "sku_id", "quantity", "origin_id", "destination_hub_id",
                "created_minute", "promise_window_start_minute", "promise_window_end_minute", "return_reason",
                "reported_condition", "priority"], order_rows)
@@ -635,6 +658,7 @@ def write_bundle(sl: Slice, speed_kmph: float, out_dir: str | Path,
     (out / "bundle.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     arr = np.asarray(lane_km, dtype=float)
     return {"hub_id": hub_id, "zones": len(aoi), "vehicles": len(couriers), "orders": len(order_rows),
+            "held_until_window": held, "hold_lead_minutes": hold_lead_minutes,
             "lanes": len(lane_rows),
             "lane_km_median": round(float(np.median(arr)), 3) if arr.size else float("nan"),
             "lanes_under_hop_floor": round(float((arr < SHORT_HOP_FLOOR_KM).mean()), 4) if arr.size else float("nan"),
@@ -752,7 +776,8 @@ class SimResult:
 
 
 def simulate(bundle_dir: Path, seeds: tuple[int, ...], work_dir: Path,
-             max_visible: int = MAX_VISIBLE_ORDERS, add_stops: bool = True) -> SimResult:
+             max_visible: int = MAX_VISIBLE_ORDERS, add_stops: bool = True,
+             route_wait: float = 0.0) -> SimResult:
     """Replay the bundle's dispatch log with ``history_replay`` on each seed and measure the three figures."""
     from app.data.bundle import load_bundle
     from app.experiments.benchmark import bench_settings
@@ -768,6 +793,7 @@ def simulate(bundle_dir: Path, seeds: tuple[int, ...], work_dir: Path,
         "decision_interval_minutes": DECISION_INTERVAL_MINUTES,
         "max_visible_orders": max_visible,
         "add_stops_to_routes_under_way": add_stops,
+        "route_wait_for_stops_minutes": route_wait,
         "max_vehicles_in_obs": MAX_COURIERS,
     })})
     orders = pd.DataFrame([o.model_dump(include={"order_id", "origin_id", "promise_window_start_minute",
@@ -1024,6 +1050,17 @@ def render_page(res: dict[str, Any]) -> str:
         f"- Distances: {res['bundle']['lanes']:,} lanes between the zones and the hub, median "
         f"{res['bundle']['lane_km_median']:.2f} km; {100 * res['bundle']['lanes_under_hop_floor']:.1f} % are under "
         f"{SHORT_HOP_FLOOR_KM:g} km, which the simulator would count as {SHORT_HOP_FLOOR_KM:g} km without lanes.",
+    ]
+    held = res["bundle"].get("held_until_window")
+    if held is not None and res["bundle"].get("hold_lead_minutes") is not None:
+        lead = res["bundle"]["hold_lead_minutes"]
+        lines += [
+            f"- Accept to pickup: median {_show(res['actual']['accept_to_pickup_minutes']['median'], 'minutes')} "
+            f"minutes in the data. {held:,} of {res['bundle']['orders']:,} parcels "
+            f"({100 * held / res['bundle']['orders']:.1f} %) were accepted more than {lead:g} minutes before their "
+            f"window opened and are logged {lead:g} minutes before it.",
+        ]
+    lines += [
         "",
         "## Tuning log",
         "",

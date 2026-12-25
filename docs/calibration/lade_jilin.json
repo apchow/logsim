@@ -36,13 +36,15 @@
     "Locations are projected from longitude and latitude to kilometres with an equirectangular projection around the centroid of the couriers' accept-time GPS points; that centroid is also the hub.",
     "Each AOI becomes one customer zone at the mean coordinates of its parcels.",
     "One courier is one vehicle: a two-wheeler with 40 parcels, 60 kg and 0.3 m3 of space (assumed), driving the simulator's default day (06:00 to 22:00) with a driver shift cap fitted from the data (see the tuning log), and based at the hub.",
-    "The dispatch log gives each parcel to its real courier at the real accept time, the only assignment time the data records.",
+    "The dispatch log gives each parcel to its real courier at the real accept time, the only assignment time the data records, or 30 minutes before its window opens when that is later (see the tuning log). Replayed on time is measured against these logged times.",
     "Roads are straight-line distance x 1.18 (the simulator's default factor) between zone centres, given to the simulator as lanes between every pair of places. Travel speed is fitted from the data (see the tuning log).",
     "The simulator loads a one-parcel stop in a fixed 5.5 minutes; this has no setting, so it is compared with the data, not tuned.",
     "Decisions every 30 minutes, with up to 1000 orders visible to the replay at each one (the simulator's limit), more than the longest backlog in these runs.",
     "Rows without an accept or pickup time, with a pickup before the accept time, or with a window that ends before it starts are dropped and counted."
   ],
   "bundle": {
+    "held_until_window": 6952,
+    "hold_lead_minutes": 30.0,
     "hub_id": "HUB-R109",
     "lane_km_median": 2.026,
     "lanes": 38220,
@@ -66,82 +68,82 @@
   "comparison": [
     {
       "actual": 0.9993,
-      "gap": -0.0571,
+      "gap": -0.0452,
       "kind": "share",
       "label": "Picked up by the end of the window",
       "metric": "on_time_by_window_end",
       "simulated": {
-        "ci95_half_width": 0.0008,
-        "mean": 0.9422
+        "ci95_half_width": 0.001,
+        "mean": 0.9541
       }
     },
     {
       "actual": 0.7544,
-      "gap": -0.3087,
+      "gap": -0.07,
       "kind": "share",
       "label": "Picked up inside the window",
       "metric": "inside_window",
       "simulated": {
-        "ci95_half_width": 0.002,
-        "mean": 0.4457
+        "ci95_half_width": 0.0039,
+        "mean": 0.6844
       }
     },
     {
       "actual": 22.9289,
-      "gap": -0.2304,
+      "gap": -0.512,
       "kind": "count",
       "label": "Pickups per courier-day (mean)",
       "metric": "pickups_per_courier_day.mean",
       "simulated": {
         "ci95_half_width": 0.0,
-        "mean": 22.6985
+        "mean": 22.4169
       }
     },
     {
       "actual": 21.0,
-      "gap": 0.0,
+      "gap": -1.0,
       "kind": "count",
       "label": "Pickups per courier-day (median)",
       "metric": "pickups_per_courier_day.median",
       "simulated": {
         "ci95_half_width": 0.0,
-        "mean": 21.0
+        "mean": 20.0
       }
     },
     {
       "actual": 406.2081,
-      "gap": -17.7666,
+      "gap": -22.3377,
       "kind": "minutes",
       "label": "Working span per courier-day, minutes (mean)",
       "metric": "span_minutes_per_courier_day.mean",
       "simulated": {
-        "ci95_half_width": 0.3655,
-        "mean": 388.4415
+        "ci95_half_width": 0.5012,
+        "mean": 383.8704
       }
     },
     {
       "actual": 527.0,
-      "gap": -19.3392,
+      "gap": -31.587,
       "kind": "minutes",
       "label": "Working span per courier-day, minutes (median)",
       "metric": "span_minutes_per_courier_day.median",
       "simulated": {
-        "ci95_half_width": 1.6026,
-        "mean": 507.6608
+        "ci95_half_width": 0.8288,
+        "mean": 495.413
       }
     }
   ],
   "fidelity": {
     "bar": 0.8,
-    "blocked_attempts": 17005,
+    "blocked_attempts": 16736,
     "derived": 0,
     "derived_dispatched": 0,
     "logged": 45170,
-    "meets_bar": false,
+    "meets_bar": true,
     "not_replayed": 0,
-    "replayed_late": 10046,
-    "replayed_on_time": 35124,
-    "replayed_on_time_share": 0.7776
+    "replayed_late": 7433,
+    "replayed_on_time": 37737,
+    "replayed_on_time_share": 0.8354
   },
   "fitted": {
     "engine_stop_minutes": 5.5,
@@ -164,167 +166,167 @@
   "simulation": {
     "decision_interval_minutes": 30.0,
     "horizon_minutes": 44640.0,
-    "max_backlog": 144,
+    "max_backlog": 242,
     "max_visible_orders": 1000,
     "per_seed": [
       {
         "fidelity": {
-          "blocked_attempts": 3407,
+          "blocked_attempts": 3238,
           "derived": 0,
           "derived_dispatched": 0,
           "logged": 9034,
           "not_replayed": 0,
-          "replayed_late": 2000,
-          "replayed_on_time": 7034
+          "replayed_late": 1480,
+          "replayed_on_time": 7554
         },
         "hidden_while_courier_free": 0,
-        "inside_window": 0.4456,
-        "max_backlog": 144,
-        "on_time_by_window_end": 0.9419,
+        "inside_window": 0.6851,
+        "max_backlog": 242,
+        "on_time_by_window_end": 0.9549,
         "orders": 9034,
         "picked_up": 9034,
         "pickups_per_courier_day": {
-          "mean": 22.6985,
-          "median": 21.0,
-          "n": 398,
-          "p25": 6.0,
+          "mean": 22.4169,
+          "median": 20.0,
+          "n": 403,
+          "p25": 5.0,
           "p75": 36.0
         },
         "seed": 101,
         "span_minutes_per_courier_day": {
-          "mean": 388.5838,
-          "median": 506.8727,
-          "n": 398,
-          "p25": 178.9488,
-          "p75": 548.9353
+          "mean": 383.6516,
+          "median": 494.6699,
+          "n": 403,
+          "p25": 178.4751,
+          "p75": 528.6865
         }
       },
       {
         "fidelity": {
-          "blocked_attempts": 3385,
+          "blocked_attempts": 3441,
           "derived": 0,
           "derived_dispatched": 0,
           "logged": 9034,
           "not_replayed": 0,
-          "replayed_late": 2051,
-          "replayed_on_time": 6983
+          "replayed_late": 1516,
+          "replayed_on_time": 7518
         },
         "hidden_while_courier_free": 0,
-        "inside_window": 0.4482,
-        "max_backlog": 144,
-        "on_time_by_window_end": 0.9417,
+        "inside_window": 0.6882,
+        "max_backlog": 242,
+        "on_time_by_window_end": 0.9536,
         "orders": 9034,
         "picked_up": 9034,
         "pickups_per_courier_day": {
-          "mean": 22.6985,
-          "median": 21.0,
-          "n": 398,
-          "p25": 6.0,
+          "mean": 22.4169,
+          "median": 20.0,
+          "n": 403,
+          "p25": 5.0,
           "p75": 36.0
         },
         "seed": 202,
         "span_minutes_per_courier_day": {
-          "mean": 388.5466,
-          "median": 506.3192,
-          "n": 398,
-          "p25": 180.5681,
-          "p75": 549.0311
+          "mean": 384.2037,
+          "median": 495.8896,
+          "n": 403,
+          "p25": 168.6306,
+          "p75": 528.7683
         }
       },
       {
         "fidelity": {
-          "blocked_attempts": 3462,
+          "blocked_attempts": 3148,
           "derived": 0,
           "derived_dispatched": 0,
           "logged": 9034,
           "not_replayed": 0,
-          "replayed_late": 2017,
-          "replayed_on_time": 7017
+          "replayed_late": 1471,
+          "replayed_on_time": 7563
         },
         "hidden_while_courier_free": 0,
-        "inside_window": 0.4459,
-        "max_backlog": 144,
-        "on_time_by_window_end": 0.942,
+        "inside_window": 0.6862,
+        "max_backlog": 242,
+        "on_time_by_window_end": 0.9548,
         "orders": 9034,
         "picked_up": 9034,
         "pickups_per_courier_day": {
-          "mean": 22.6985,
-          "median": 21.0,
-          "n": 398,
-          "p25": 6.0,
+          "mean": 22.4169,
+          "median": 20.0,
+          "n": 403,
+          "p25": 5.0,
           "p75": 36.0
         },
         "seed": 303,
         "span_minutes_per_courier_day": {
-          "mean": 388.5705,
-          "median": 508.3268,
-          "n": 398,
-          "p25": 177.7979,
-          "p75": 548.5868
+          "mean": 383.5434,
+          "median": 496.1413,
+          "n": 403,
+          "p25": 187.1313,
+          "p75": 529.0137
         }
       },
       {
         "fidelity": {
-          "blocked_attempts": 3420,
+          "blocked_attempts": 3536,
           "derived": 0,
           "derived_dispatched": 0,
           "logged": 9034,
           "not_replayed": 0,
-          "replayed_late": 1994,
-          "replayed_on_time": 7040
+          "replayed_late": 1485,
+          "replayed_on_time": 7549
         },
         "hidden_while_courier_free": 0,
-        "inside_window": 0.4445,
-        "max_backlog": 144,
-        "on_time_by_window_end": 0.9419,
+        "inside_window": 0.6804,
+        "max_backlog": 242,
+        "on_time_by_window_end": 0.953,
         "orders": 9034,
         "picked_up": 9034,
         "pickups_per_courier_day": {
-          "mean": 22.6985,
-          "median": 21.0,
-          "n": 398,
-          "p25": 6.0,
+          "mean": 22.4169,
+          "median": 20.0,
+          "n": 403,
+          "p25": 5.0,
           "p75": 36.0
         },
         "seed": 404,
         "span_minutes_per_courier_day": {
-          "mean": 388.591,
-          "median": 509.5606,
-          "n": 398,
-          "p25": 179.1081,
-          "p75": 548.7265
+          "mean": 384.4028,
+          "median": 495.6096,
+          "n": 403,
+          "p25": 187.3923,
+          "p75": 526.3296
         }
       },
       {
         "fidelity": {
-          "blocked_attempts": 3331,
+          "blocked_attempts": 3373,
           "derived": 0,
           "derived_dispatched": 0,
           "logged": 9034,
           "not_replayed": 0,
-          "replayed_late": 1984,
-          "replayed_on_time": 7050
+          "replayed_late": 1481,
+          "replayed_on_time": 7553
         },
         "hidden_while_courier_free": 0,
-        "inside_window": 0.4442,
-        "max_backlog": 144,
-        "on_time_by_window_end": 0.9433,
+        "inside_window": 0.6819,
+        "max_backlog": 242,
+        "on_time_by_window_end": 0.954,
         "orders": 9034,
         "picked_up": 9034,
         "pickups_per_courier_day": {
-          "mean": 22.6985,
-          "median": 21.0,
-          "n": 398,
-          "p25": 6.0,
+          "mean": 22.4169,
+          "median": 20.0,
+          "n": 403,
+          "p25": 5.0,
           "p75": 36.0
         },
         "seed": 505,
         "span_minutes_per_courier_day": {
-          "mean": 387.9158,
-          "median": 507.2248,
-          "n": 398,
-          "p25": 178.7803,
-          "p75": 548.2542
+          "mean": 383.5506,
+          "median": 494.7545,
+          "n": 403,
+          "p25": 181.0048,
+          "p75": 526.6191
         }
       }
     ],
@@ -376,14 +378,18 @@
     {
       "change": "Couriers can add pickups to the round they are on (the simulator's `add_stops_to_routes_under_way` switch, off by default and on only here)",
       "reason": "Without it a courier out on a round can't take a new parcel until they are back at the hub and unloaded, which was most of the waits left after the two changes above. Real couriers add parcels to the round they are on. A parcel is only added if the longer round still fits the driver's shift."
+    },
+    {
+      "change": "A parcel accepted long before its window opens is logged to its courier 30 minutes (one decision interval) before the window opens, not at the accept time",
+      "reason": "With dispatch at the accept time, about half the simulated pickups came before the window opened, against about a quarter in the data: real couriers take a parcel early and collect it near its window (the median accept-to-pickup time is under Fitted and measured settings). On seeds 101 and 202, logging at the window start put 93 % of pickups inside the window, 30 minutes before it 69 % and 60 minutes before it 50 %, against 75 % in the data; any lead under 30 minutes gives the same as none, because decisions come every 30 minutes. 30 minutes came closest to the data; 60 minutes picked up slightly more by the end of the window (96.3 % against 95.5 %) but put only half inside it."
     }
   ],
   "waits": {
     "beyond_visible": 0,
-    "courier_out": 10874,
-    "not_released": 1155,
-    "off_shift": 32,
-    "out_of_hours": 3538,
-    "trip_too_long": 478
+    "courier_out": 10692,
+    "not_released": 355,
+    "off_shift": 0,
+    "out_of_hours": 5106,
+    "trip_too_long": 648
   }
 }

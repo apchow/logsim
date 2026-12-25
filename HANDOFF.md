@@ -2,7 +2,7 @@
 
 _Update this file at the end of every working session. Newest state first; keep it short._
 
-**Last updated:** 2026-12-22 · branch `feat/lade-calibration` · see `git log` for the exact commit.
+**Last updated:** 2026-12-24 · branch `feat/lade-calibration` · see `git log` for the exact commit.
 
 ## State
 
@@ -19,7 +19,7 @@ Version 0.2.0. Dual-licensed: AGPL-3.0-or-later or commercial.
 | API/MCP drift | Tests fail if code and docs disagree | `docs/contracts/*.json`, `tests/test_contracts.py`, `tests/test_smoke_servers.py` |
 | Licensing | AGPL-3.0 `LICENSE` (verbatim from gnu.org, sha256 `0d96a4ff…`) + `COMMERCIAL-LICENSE.md` + `CLA.md`; CI `cla` job enforces the CLA on outside PRs | `.github/workflows/cla.yml` |
 | Bring your own data | `logisticsbt evaluate --bundle DIR` writes a reproducible pilot report; optional `dispatch_log.csv` makes the baseline a replay of the company's own decisions (`history_replay`, with fidelity), `bundle.json` `cost_rates` sets their cost rates, `--annual-orders` adds a yearly impact projection | `docs/bring-your-own-data.md`, `examples/byod_template/`, `tests/test_bundle_evaluate.py` |
-| Real-data calibration | `logisticsbt calibrate-lade` downloads the pinned LaDe-P Jilin pickup file (SHA-256 checked, not committed), replays its courier assignments with `history_replay` and writes simulated vs actual with every assumption; CI job `lade-calibration` fails if the page is stale. Measured: replay fidelity 1.4 % (bar 80 %), on-time by window end 6.1 % simulated vs 99.9 % real; 91 % of waits come from the 50-order observation limit, the rest from couriers out on hub-return trips or out of hours. Fitted: speed (clipped to 10 km/h) and a 660-minute shift cap | `docs/calibration/lade_jilin.md`, `app/calibration/lade.py`, `tests/test_lade_calibration.py` |
+| Real-data calibration | `logisticsbt calibrate-lade` downloads the pinned LaDe-P Jilin pickup file (SHA-256 checked, not committed), replays its courier assignments with `history_replay` and writes simulated vs actual with every assumption; CI job `lade-calibration` fails if the page is stale. Measured on 5 seeds: on-time by window end 95.4 % simulated vs 99.9 % real (was 6.1 %), inside the window 68.4 % vs 75.4 %, replay fidelity 83.5 % (bar 80 %, was 1.4 %). Changes, all in the tuning log: speed and shift cap fitted, replay sees up to 1000 orders, exact lanes between places, couriers add pickups to the round they are on (engine switch `add_stops_to_routes_under_way`, off by default and left out of config hashes while off), early parcels logged 30 minutes before their window. Waits left: couriers on a round heading back to the hub, and driver hours | `docs/calibration/lade_jilin.md`, `app/calibration/lade.py`, `tests/test_lade_calibration.py` |
 | Indian COD and RTO pack | `logisticsbt cod-pack` writes 3 synthetic INR bundles (normal, festive surge, high RTO) with committed 5-seed reports; `rto_sealed` condition shortens inspection; every rate is an assumption | `docs/india-cod-rto.md`, `examples/india_cod_rto/`, `tests/test_india_cod_pack.py` |
 | Business kit | Pilot scope, pricing **hypotheses**, outreach templates (nothing sent) | `docs/business/` |
 | Game | "Dispatch Desk" in the private repo `apchow/logsim-dispatch` (draft PR #1); pins logsim `e946825` | that repo's README |

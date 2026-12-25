@@ -913,6 +913,44 @@ class ReverseLogisticsSimulator:
             or self.disruptions.cross_border_multiplier > planned[1] + 1e-9
         )
 
+    # How long after a decision a waiting route looks again, so it sees the pickups that decision gave it.
+    _ROUTE_WAIT_AFTER_DECISION = 1e-3
+
+    def _wait_for_more_stops(
+        self,
+        vst: VehicleRuntimeStatus,
+        route_start: float,
+        cur_loc: str,
+        target_hub_id: str,
+        stops_made: int,
+        waited: float,
+        wait_limit: float,
+    ) -> bool:
+        """Should a route that has made its last stop wait at it until the next decision for more pickups?
+
+        Only with `route_wait_for_stops_minutes`: while the wait so far plus the wait to the next decision stays
+        within it, the driver's day is still open then, and the shift still leaves room to get back to the hub
+        and unload (with transit noise at its maximum, like `_stop_fits_shift`).
+        """
+        if wait_limit <= 0.0:
+            return False
+        interval = self.settings.decision_interval_minutes
+        next_decision = (math.floor(self.env.now / interval + 1e-9) + 1) * interval
+        pause = next_decision - self.env.now + self._ROUTE_WAIT_AFTER_DECISION
+        if waited + pause > wait_limit + 1e-9:
+            return False
+        cal = self.calendars.get(vst.vehicle.calendar_id) or next(iter(self.calendars.values()))
+        if not cal.is_active(next_decision):
+            return False
+        back = (
+            self._effective_transit_minutes(cur_loc, target_hub_id, vst.vehicle.speed_kmph, noise=self._MAX_TRANSIT_NOISE)
+            + 6.0
+            + 2.0 * stops_made
+        )
+        elapsed = self.env.now + pause - route_start
+        # Leave the 15 minutes the availability check keeps back, so the wait is worth it.
+        return vst.worked_minutes_today + elapsed + back <= vst.max_shift_minutes - 15.0
+
     def _stop_fits_shift(
         self,
         vst: VehicleRuntimeStatus,
@@ -1025,75 +1063,88 @@ class ReverseLogisticsSimulator:
             vst.route_load_m3 = sum(self.skus[r.order.sku_id].unit_volume_m3 * r.order.quantity for r in batch)
             vst.route_load_units = sum(r.order.quantity for r in batch)
 
-        while queue:
-            if joins and self._route_added[vehicle_id]:
-                queue[:] = self._optimize_stop_sequence(cur_loc, queue, target_hub_id)
-                self._route_added[vehicle_id] = False
-            rec = queue.pop(0)
-            stop_loc = (
-                rec.order.origin_id
-                if rec.order.origin_id != target_hub_id
-                else rec.order.destination_hub_id
-            )
-            if served and self._conditions_worsened(planned_conditions) and not self._stop_fits_shift(
-                vst, start_time, cur_loc, rec, stop_loc, target_hub_id, len(served) + 1
-            ):
-                self._requeue_skipped_stop(rec, vehicle_id, cur_loc)
-                continue
-            served.append(rec)
-            if joins:
-                self._route_served[vehicle_id] += 1
-            dest_zone = stop_loc
-            leg_km = self._lane_distance(cur_loc, dest_zone)
-            leg_min = self._effective_transit_minutes(cur_loc, dest_zone, veh.speed_kmph)
-            if cur_loc != dest_zone:
-                self.event_log.append(
-                    timestamp_minute=self.env.now,
-                    event_type=EventType.VEHICLE_DEPARTED,
-                    entity_id=vehicle_id,
-                    entity_type="vehicle",
-                    location_id=cur_loc,
-                    order_id=rec.order.order_id,
-                    resource_id=vehicle_id,
-                    payload={"to_location": dest_zone, "distance_km": leg_km},
+        wait_limit = self.settings.route_wait_for_stops_minutes if joins else 0.0
+        waited = 0.0
+        while True:
+            while queue:
+                if joins and self._route_added[vehicle_id]:
+                    queue[:] = self._optimize_stop_sequence(cur_loc, queue, target_hub_id)
+                    self._route_added[vehicle_id] = False
+                rec = queue.pop(0)
+                stop_loc = (
+                    rec.order.origin_id
+                    if rec.order.origin_id != target_hub_id
+                    else rec.order.destination_hub_id
                 )
-                vst.busy_until_minute = max(vst.busy_until_minute, self.env.now + leg_min)
+                if served and self._conditions_worsened(planned_conditions) and not self._stop_fits_shift(
+                    vst, start_time, cur_loc, rec, stop_loc, target_hub_id, len(served) + 1
+                ):
+                    self._requeue_skipped_stop(rec, vehicle_id, cur_loc)
+                    continue
+                served.append(rec)
                 if joins:
-                    self._route_at[vehicle_id] = (dest_zone, self.env.now + leg_min + 4.0 + 1.5 * rec.order.quantity)
-                yield self.env.timeout(leg_min)
-                total_km += leg_km
-                cur_loc = dest_zone
-                vst.current_location_id = cur_loc
-                self.event_log.append(
-                    timestamp_minute=self.env.now,
-                    event_type=EventType.VEHICLE_ARRIVED,
-                    entity_id=vehicle_id,
-                    entity_type="vehicle",
-                    location_id=cur_loc,
-                    order_id=rec.order.order_id,
-                    resource_id=vehicle_id,
-                    payload={"at_location": cur_loc},
-                )
-            elif joins and rec.order.order_id in self._route_added_ids[vehicle_id]:
-                # A pickup added while the vehicle was already at this place: record the stop as an arrival
-                # so the pickup has a time after its dispatch.
-                self.event_log.append(
-                    timestamp_minute=self.env.now,
-                    event_type=EventType.VEHICLE_ARRIVED,
-                    entity_id=vehicle_id,
-                    entity_type="vehicle",
-                    location_id=cur_loc,
-                    order_id=rec.order.order_id,
-                    resource_id=vehicle_id,
-                    payload={"at_location": cur_loc, "added_stop": True},
-                )
-            rec.status = OrderStatus.IN_TRANSIT
-            # Dwell / loading time at stop
-            load_min = 4.0 + 1.5 * rec.order.quantity
-            vst.busy_until_minute = max(vst.busy_until_minute, self.env.now + load_min)
-            if joins:
-                self._route_at[vehicle_id] = (cur_loc, self.env.now + load_min)
-            yield self.env.timeout(load_min)
+                    self._route_served[vehicle_id] += 1
+                dest_zone = stop_loc
+                leg_km = self._lane_distance(cur_loc, dest_zone)
+                leg_min = self._effective_transit_minutes(cur_loc, dest_zone, veh.speed_kmph)
+                if cur_loc != dest_zone:
+                    self.event_log.append(
+                        timestamp_minute=self.env.now,
+                        event_type=EventType.VEHICLE_DEPARTED,
+                        entity_id=vehicle_id,
+                        entity_type="vehicle",
+                        location_id=cur_loc,
+                        order_id=rec.order.order_id,
+                        resource_id=vehicle_id,
+                        payload={"to_location": dest_zone, "distance_km": leg_km},
+                    )
+                    vst.busy_until_minute = max(vst.busy_until_minute, self.env.now + leg_min)
+                    if joins:
+                        self._route_at[vehicle_id] = (dest_zone, self.env.now + leg_min + 4.0 + 1.5 * rec.order.quantity)
+                    yield self.env.timeout(leg_min)
+                    total_km += leg_km
+                    cur_loc = dest_zone
+                    vst.current_location_id = cur_loc
+                    self.event_log.append(
+                        timestamp_minute=self.env.now,
+                        event_type=EventType.VEHICLE_ARRIVED,
+                        entity_id=vehicle_id,
+                        entity_type="vehicle",
+                        location_id=cur_loc,
+                        order_id=rec.order.order_id,
+                        resource_id=vehicle_id,
+                        payload={"at_location": cur_loc},
+                    )
+                elif joins and rec.order.order_id in self._route_added_ids[vehicle_id]:
+                    # A pickup added while the vehicle was already at this place: record the stop as an arrival
+                    # so the pickup has a time after its dispatch.
+                    self.event_log.append(
+                        timestamp_minute=self.env.now,
+                        event_type=EventType.VEHICLE_ARRIVED,
+                        entity_id=vehicle_id,
+                        entity_type="vehicle",
+                        location_id=cur_loc,
+                        order_id=rec.order.order_id,
+                        resource_id=vehicle_id,
+                        payload={"at_location": cur_loc, "added_stop": True},
+                    )
+                rec.status = OrderStatus.IN_TRANSIT
+                # Dwell / loading time at stop
+                load_min = 4.0 + 1.5 * rec.order.quantity
+                vst.busy_until_minute = max(vst.busy_until_minute, self.env.now + load_min)
+                if joins:
+                    self._route_at[vehicle_id] = (cur_loc, self.env.now + load_min)
+                yield self.env.timeout(load_min)
+            if not self._wait_for_more_stops(vst, start_time, cur_loc, target_hub_id, len(served), waited, wait_limit):
+                break
+            next_decision = (math.floor(self.env.now / self.settings.decision_interval_minutes + 1e-9) + 1) * (
+                self.settings.decision_interval_minutes
+            )
+            pause = next_decision - self.env.now + self._ROUTE_WAIT_AFTER_DECISION
+            self._route_at[vehicle_id] = (cur_loc, self.env.now)
+            vst.busy_until_minute = max(vst.busy_until_minute, self.env.now + pause)
+            yield self.env.timeout(pause)
+            waited += pause
 
         ordered_stops = served
         if joins:

@@ -31,6 +31,11 @@ class SimulationSettings(BaseModel):
     # route before it heads back to the hub, the way couriers add parcels to the round they are on. Off by
     # default, so every existing run is unchanged.
     add_stops_to_routes_under_way: bool = False
+    # Opt-in, used only with `add_stops_to_routes_under_way`: when a route has made its last stop, the vehicle
+    # waits there for up to this many minutes, decision by decision, for more pickups before it heads back to
+    # the hub, the way couriers stay out on their patch between parcels. It waits only while the driver's day
+    # and shift still leave room to get back. 0 (the default) heads straight back, as before.
+    route_wait_for_stops_minutes: float = Field(default=0.0, ge=0, le=720)
 
     def hashed(self) -> dict[str, Any]:
         """The settings as hashed into a config hash.
@@ -45,7 +50,7 @@ class SimulationSettings(BaseModel):
         return data
 
 
-_OPT_IN_SWITCHES = ("add_stops_to_routes_under_way",)
+_OPT_IN_SWITCHES = ("add_stops_to_routes_under_way", "route_wait_for_stops_minutes")
 
 
 class RLSettings(BaseModel):
