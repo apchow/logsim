@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [W0, W30, W60, W120, W60_cap720, W0_cap720]
+        variant: [B, C690, D15h15, D15h30, D15h15c690, B_c600]
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v3
@@ -23,4 +23,4 @@ jobs:
           path: data/raw/lade_p
           key: lade-p-jl-043bdc91ff0c5906ac810e6097407226bc2c51da68bda6f40727f57aaf2737f9
       - name: Run variant
-        run: uv run python scripts/lade_experiments4.py ${{ matrix.variant }}
+        run: uv run python scripts/lade_experiments5.py ${{ matrix.variant }}
