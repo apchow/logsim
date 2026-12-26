@@ -276,3 +276,16 @@ def test_bundle_logs_early_parcels_shortly_before_their_window(sl: lade.Slice, t
         assert held.dispatch_log[o.order_id].vehicle_id == plain.dispatch_log[o.order_id].vehicle_id
         expected += want > o.created_minute
     assert out["held_until_window"] == expected and out["hold_lead_minutes"] == lade.HOLD_LEAD_MINUTES
+
+
+def test_shift_cap_counts_the_hub_trips_and_unloading(sl: lade.Slice) -> None:
+    """Every courier-day is counted longer than its first-to-last span by its two hub trips and one unload."""
+    spans = sorted(lade._courier_day_spans(sl))
+    on_duty = lade._courier_day_on_duty_minutes(sl, 10.0)
+    assert len(on_duty) == len(spans)
+    days = sl.rows.groupby([sl.rows["courier_id"].astype(str), [t.date() for t in sl.rows["pickup_time"]]]).size()
+    # At least the fixed unload (6 + 2 per parcel) on top of the span, and the hub trips are never negative.
+    assert sum(on_duty) >= sum(spans) + sum(6.0 + 2.0 * n for n in days) - 1e-6
+    fit = lade.fit_parameters(sl)
+    assert fit["shift_on_duty_p95_minutes"] >= fit["shift_span_p95_minutes"]
+    assert fit["shift_cap_minutes"] == lade.shift_cap_minutes(lade._courier_day_on_duty_minutes(sl, fit["speed_fitted_kmph"]))

@@ -150,12 +150,17 @@ TUNING_LOG: tuple[tuple[str, str], ...] = (
         "fast couriers move.",
     ),
     (
-        "Driver shift cap set from the data: the 95th percentile courier-day span, rounded up to 30 minutes, "
-        "between 540 and 960 minutes",
+        "Driver shift cap set from the data: the 95th percentile courier-day counted the way the simulator "
+        "counts a driver's day, rounded up to 30 minutes, between 540 and 960 minutes",
         "The first replay on this data ran couriers out of driver hours while the real ones were still picking "
         "up: many real courier-days run longer than the simulator's default 540-minute shift from first pickup "
-        "to last (the share is under How faithfully the record was replayed). The 06:00 to 22:00 driver day "
-        "already covered the real pickups, so it is kept.",
+        "to last (the share is under How faithfully the record was replayed). The data's day runs from the first "
+        "pickup to the last, but the simulator's driver hours also count the trip out from the hub, the trip "
+        "back and unloading, so each real courier-day is counted with those added (at the fitted speed and the "
+        "simulator's unloading time). With the cap from the first-to-last span alone (660 minutes), used up driver "
+        "hours were behind 30 % of the remaining waits; with the hub trips counted they are behind none, and on "
+        "the 5 seeds pickups by the end of the window rose from 95.4 % to 95.9 % and inside the window from "
+        "68.4 % to 69.0 %. The 06:00 to 22:00 driver day already covered the real pickups, so it is kept.",
     ),
     (
         f"Orders visible to the replay at each decision raised from 50 to {MAX_VISIBLE_ORDERS} (the simulator's "
@@ -529,9 +534,11 @@ def fit_parameters(sl: Slice) -> dict[str, Any]:
     raw_speed = float(np.median(speeds)) if speeds else float("nan")
     fitted = MIN_SPEED_KMPH if math.isnan(raw_speed) else min(MAX_SPEED_KMPH, max(MIN_SPEED_KMPH, raw_speed))
     spans = _courier_day_spans(sl)
+    on_duty = _courier_day_on_duty_minutes(sl, fitted)
     return {
         "shift_span_p95_minutes": round(float(np.percentile(spans, 95)), 4) if spans else float("nan"),
-        "shift_cap_minutes": shift_cap_minutes(spans),
+        "shift_on_duty_p95_minutes": round(float(np.percentile(on_duty, 95)), 4) if on_duty else float("nan"),
+        "shift_cap_minutes": shift_cap_minutes(on_duty),
         "speed_legs": len(speeds),
         "speed_median_kmph": round(raw_speed, 4),
         "speed_p25_kmph": round(float(np.percentile(speeds, 25)), 4) if speeds else float("nan"),
@@ -552,9 +559,41 @@ def _courier_day_spans(sl: Slice) -> list[float]:
     return [float(x) for x in (g.max() - g.min())]
 
 
+def _courier_day_on_duty_minutes(sl: Slice, speed_kmph: float) -> list[float]:
+    """Each courier-day as the simulator counts a driver's day: the span from first pickup to last, plus the
+    trip from the hub to the first pickup's zone and from the last pickup's zone back, at ``speed_kmph`` over
+    the same road distances the bundle gives the simulator, plus one unload of the day's parcels at the
+    simulator's fixed unloading time (6 minutes plus 2 per parcel).
+
+    The data's span starts at the first pickup and ends at the last; the simulator's driver hours also count
+    the time getting there from the hub, coming back and unloading, which the data does not record.
+    """
+    r = sl.rows
+    proj = hub_projection(r)
+    aoi = r.groupby("aoi_id", sort=True)[["lng", "lat"]].mean()
+    to_hub_min: dict[Any, float] = {}
+    for aoi_id, ll in aoi.iterrows():
+        x, y = proj.to_km(float(ll["lng"]), float(ll["lat"]))
+        to_hub_min[aoi_id] = math.hypot(x, y) * ROAD_CIRCUITY / speed_kmph * 60.0
+    g = pd.DataFrame({
+        "c": r["courier_id"].astype(str).to_numpy(),
+        "d": [t.date() for t in r["pickup_time"]],
+        "m": [_minutes(t, sl.first_day) for t in r["pickup_time"]],
+        "a": r["aoi_id"].to_numpy(),
+        "o": r["order_id"].astype(str).to_numpy(),
+    }).sort_values(["c", "d", "m", "o"], kind="mergesort").groupby(["c", "d"], sort=True)
+    out: list[float] = []
+    for _, day in g:
+        span = float(day["m"].iloc[-1] - day["m"].iloc[0])
+        legs = to_hub_min[day["a"].iloc[0]] + to_hub_min[day["a"].iloc[-1]]
+        out.append(span + legs + 6.0 + 2.0 * len(day))
+    return out
+
+
 def shift_cap_minutes(spans: list[float]) -> float:
-    """Driver shift cap: the 95th percentile courier-day span rounded up to 30 minutes, kept between the
-    simulator's default (540) and its 06:00 to 22:00 driver day (960)."""
+    """Driver shift cap: the 95th percentile courier-day (as the simulator counts it, see
+    :func:`_courier_day_on_duty_minutes`) rounded up to 30 minutes, kept between the simulator's default (540)
+    and its 06:00 to 22:00 driver day (960)."""
     if not spans:
         return DEFAULT_SHIFT_MINUTES
     p95 = float(np.percentile(spans, 95))
@@ -1043,8 +1082,10 @@ def render_page(res: dict[str, Any]) -> str:
         f"{fit['same_aoi_gap_minutes']['n']:,} pairs; the simulator uses a fixed {fit['engine_stop_minutes']:g} "
         "minutes per one-parcel stop and has no setting to change it.",
         f"- Driver shift: 95 % of real courier-days span at most "
-        f"{_show(fit['shift_span_p95_minutes'], 'minutes')} minutes from first pickup to last. Cap set to "
-        f"**{fit['shift_cap_minutes']:g} minutes** (the simulator's default is {DEFAULT_SHIFT_MINUTES:g}).",
+        f"{_show(fit['shift_span_p95_minutes'], 'minutes')} minutes from first pickup to last, and at most "
+        f"{_show(fit['shift_on_duty_p95_minutes'], 'minutes')} minutes with the trips to and from the hub and the "
+        f"unloading that the simulator also counts. Cap set to **{fit['shift_cap_minutes']:g} minutes** (the "
+        f"simulator's default is {DEFAULT_SHIFT_MINUTES:g}).",
         f"- Distances: {res['bundle']['lanes']:,} lanes between the zones and the hub, median "
         f"{res['bundle']['lane_km_median']:.2f} km; {100 * res['bundle']['lanes_under_hop_floor']:.1f} % are under "
         f"{SHORT_HOP_FLOOR_KM:g} km, which the simulator would count as {SHORT_HOP_FLOOR_KM:g} km without lanes.",
