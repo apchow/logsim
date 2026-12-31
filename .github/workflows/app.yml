@@ -1,0 +1,195 @@
+name: app
+
+# Web PWA (frontend/), its end-to-end run against the real API, security scans, and the unofficial
+# Android debug APK and unsigned iPhone IPA (not signed for release, not for any store).
+on:
+  push:
+    branches: [main]
+  # Every pull request, so stacked app PRs (web, Android, iPhone) are checked too.
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: "41 4 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - name: Type check
+        run: npm run typecheck
+      - name: Unit tests (report schema, dashboard numbers, server address rules, storage, API client)
+        run: npm test
+      - name: Build
+        run: npm run build
+      - name: Dependency audit (all app packages, moderate and above)
+        run: npm run audit
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-dist
+          path: frontend/dist
+          retention-days: 14
+
+
+  android:
+    # Unofficial build only: a debug-signed APK for installing by hand. No release keystore, no AAB.
+    runs-on: ubuntu-latest
+    needs: web
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+      # The runner image already ships the Android SDK (ANDROID_HOME).
+      # Keep one unofficial debug signing key across runs, so a newer APK installs over an older one without
+      # wiping saved servers and history. Gradle makes the key on the first run; the weekly scheduled run keeps
+      # the cache alive. Saved only from main, so a pull request can't replace it.
+      - name: Restore the debug signing key
+        id: debugkey
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: logsim-android-debug-keystore-v1
+      - run: npm ci
+      - name: Build the web app and copy it into the Android project
+        run: npm run build && npx cap sync android
+      - name: Build the debug APK
+        working-directory: frontend/android
+        run: ./gradlew --no-daemon assembleDebug
+      - name: Check the APK
+        run: |
+          apk=android/app/build/outputs/apk/debug/app-debug.apk
+          test -s "$apk"
+          aapt=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)
+          "$aapt" dump badging "$apk" | grep -E "^package:|^sdkVersion|^targetSdkVersion|uses-permission"
+          if "$aapt" dump badging "$apk" | grep -E "uses-permission: name='android.permission.(READ|WRITE)_EXTERNAL_STORAGE"; then
+            echo "Unexpected storage permission"; exit 1
+          fi
+          mkdir -p ../apk && cp "$apk" ../apk/logsim-unofficial-debug.apk
+          sha256sum ../apk/logsim-unofficial-debug.apk | tee ../apk/SHA256SUMS
+      - name: Save the debug signing key (first run on main only)
+        if: steps.debugkey.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: logsim-android-debug-keystore-v1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: logsim-android-debug-apk
+          path: apk
+          retention-days: 30
+
+
+  ios:
+    # Unofficial build only: an unsigned IPA. It cannot be installed as is; it must be re-signed with the
+    # owner's own Apple certificate first. No App Store or TestFlight upload.
+    runs-on: macos-latest
+    needs: web
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - name: Build the web app and copy it into the iPhone project
+        run: npm run build && npx cap sync ios
+      - name: Build the app without code signing
+        working-directory: frontend/ios/App
+        run: |
+          xcodebuild -project App.xcodeproj -scheme App -configuration Release \
+            -sdk iphoneos -destination "generic/platform=iOS" -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
+      - name: Package the unsigned IPA
+        run: |
+          app=ios/App/build/Build/Products/Release-iphoneos/App.app
+          test -d "$app"
+          if /usr/libexec/PlistBuddy -c "Print :NSAppTransportSecurity:NSAllowsArbitraryLoads" "$app/Info.plist" | grep -q true; then
+            echo "App Transport Security must stay on"; exit 1
+          fi
+          rm -rf ipa && mkdir -p ipa/Payload && cp -R "$app" ipa/Payload/
+          (cd ipa && zip -qry logsim-unofficial-unsigned.ipa Payload && rm -rf Payload)
+          shasum -a 256 ipa/logsim-unofficial-unsigned.ipa | tee ipa/SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: logsim-ios-unsigned-ipa
+          path: frontend/ipa
+          retention-days: 30
+
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v3
+        with:
+          python-version: "3.12"
+      - run: uv sync --locked
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci && npm run build
+        working-directory: frontend
+      - run: npx playwright install --with-deps chromium
+        working-directory: frontend
+      - name: Playwright (DEMO offline, LIVE https rule, LIVE example run reproduces committed hashes)
+        run: npx playwright test
+        working-directory: frontend
+        env:
+          CI: "1"
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-report
+          path: frontend/playwright-report
+          retention-days: 14
+
+  security:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v3
+        with:
+          python-version: "3.12"
+      - name: Bandit (Python static analysis, medium and high)
+        run: uvx bandit -r app -ll
+      - name: pip-audit (locked Python dependencies, one ignored advisory)
+        # GHSA-rr9w-vmjp-9cg9 is in Pillow 13.0.0, which logsim only gets through another package, and Pillow has
+        # no fixed release yet. Skipped on Apoorv's decision (Dec 23, 2026). Remove this ignore once Pillow ships
+        # a fix and the lock file is updated to it.
+        run: |
+          uv export --frozen --all-extras --no-hashes --no-emit-project > /tmp/requirements.txt
+          uvx pip-audit -r /tmp/requirements.txt --disable-pip --no-deps --ignore-vuln GHSA-rr9w-vmjp-9cg9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: npm audit (all app packages, high and critical)
+        working-directory: frontend
+        run: npm ci --ignore-scripts && npm audit --audit-level=high

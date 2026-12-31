@@ -1,0 +1,405 @@
+[
+  {
+    "description": "Perform paired policy vs. baseline statistical uplift analysis.",
+    "inputSchema": {
+      "properties": {
+        "baseline_policy_id": {
+          "default": "current_replay",
+          "title": "Baseline Policy Id",
+          "type": "string"
+        },
+        "experiment_name": {
+          "title": "Experiment Name",
+          "type": "string"
+        },
+        "metrics": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Metrics"
+        },
+        "practical_threshold_pct": {
+          "default": 3.0,
+          "title": "Practical Threshold Pct",
+          "type": "number"
+        }
+      },
+      "required": [
+        "experiment_name"
+      ],
+      "title": "compare_policiesArguments",
+      "type": "object"
+    },
+    "name": "compare_policies"
+  },
+  {
+    "description": "Validate and save a versioned scenario overlay config under configs/scenarios/.",
+    "inputSchema": {
+      "properties": {
+        "description": {
+          "default": "",
+          "title": "Description",
+          "type": "string"
+        },
+        "horizon_minutes": {
+          "default": 4320.0,
+          "title": "Horizon Minutes",
+          "type": "number"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "overlays": {
+          "anyOf": [
+            {
+              "items": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Overlays"
+        },
+        "scenario_id": {
+          "title": "Scenario Id",
+          "type": "string"
+        },
+        "version": {
+          "default": "1.0.0",
+          "title": "Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "scenario_id",
+        "name"
+      ],
+      "title": "create_scenarioArguments",
+      "type": "object"
+    },
+    "name": "create_scenario"
+  },
+  {
+    "description": "Inspect cost attribution, bottleneck classification, and causal observation_hash.",
+    "inputSchema": {
+      "properties": {
+        "decision_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Decision Id"
+        },
+        "run_id": {
+          "title": "Run Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "run_id"
+      ],
+      "title": "explain_decisionArguments",
+      "type": "object"
+    },
+    "name": "explain_decision"
+  },
+  {
+    "description": "Retrieve experiment KPIs and across-seed summaries from DuckDB.",
+    "inputSchema": {
+      "properties": {
+        "experiment_name": {
+          "title": "Experiment Name",
+          "type": "string"
+        },
+        "policy_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Policy Id"
+        },
+        "scenario_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Scenario Id"
+        }
+      },
+      "required": [
+        "experiment_name"
+      ],
+      "title": "get_backtest_resultsArguments",
+      "type": "object"
+    },
+    "name": "get_backtest_results"
+  },
+  {
+    "description": "Compute or replay cached OSRM / GraphHopper / planar distance and duration matrices.",
+    "inputSchema": {
+      "properties": {
+        "departure_minute": {
+          "default": 0.0,
+          "title": "Departure Minute",
+          "type": "number"
+        },
+        "destinations": {
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "title": "Destinations",
+          "type": "array"
+        },
+        "origins": {
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "title": "Origins",
+          "type": "array"
+        },
+        "profile": {
+          "default": "driving",
+          "title": "Profile",
+          "type": "string"
+        },
+        "provider": {
+          "default": "osrm",
+          "title": "Provider",
+          "type": "string"
+        }
+      },
+      "required": [
+        "origins",
+        "destinations"
+      ],
+      "title": "get_route_matrixArguments",
+      "type": "object"
+    },
+    "name": "get_route_matrix"
+  },
+  {
+    "description": "Solve constrained pickup-dispatching assignment using Google OR-Tools CP-SAT.",
+    "inputSchema": {
+      "properties": {
+        "orders": {
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "title": "Orders",
+          "type": "array"
+        },
+        "solver_time_limit_sec": {
+          "default": 1.0,
+          "title": "Solver Time Limit Sec",
+          "type": "number"
+        },
+        "timestamp_minute": {
+          "default": 600.0,
+          "title": "Timestamp Minute",
+          "type": "number"
+        },
+        "vehicles": {
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "title": "Vehicles",
+          "type": "array"
+        }
+      },
+      "required": [
+        "orders",
+        "vehicles"
+      ],
+      "title": "optimize_routesArguments",
+      "type": "object"
+    },
+    "name": "optimize_routes"
+  },
+  {
+    "description": "Query immutable time-ordered discrete-event records for a simulation run.",
+    "inputSchema": {
+      "properties": {
+        "event_types": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Event Types"
+        },
+        "limit": {
+          "default": 200,
+          "title": "Limit",
+          "type": "integer"
+        },
+        "max_minute": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Max Minute"
+        },
+        "min_minute": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Min Minute"
+        },
+        "run_id": {
+          "title": "Run Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "run_id"
+      ],
+      "title": "query_eventsArguments",
+      "type": "object"
+    },
+    "name": "query_events"
+  },
+  {
+    "description": "Run a multi-seed paired backtest across scenarios and policies.",
+    "inputSchema": {
+      "properties": {
+        "baseline_policy_id": {
+          "default": "current_replay",
+          "title": "Baseline Policy Id",
+          "type": "string"
+        },
+        "dataset_path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dataset Path"
+        },
+        "experiment_name": {
+          "default": "mcp_backtest",
+          "title": "Experiment Name",
+          "type": "string"
+        },
+        "policy_ids": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Policy Ids",
+          "type": "array"
+        },
+        "routing_provider": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Routing Provider"
+        },
+        "scenario_ids": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Scenario Ids",
+          "type": "array"
+        },
+        "seeds": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "integer"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Seeds"
+        }
+      },
+      "required": [
+        "scenario_ids",
+        "policy_ids"
+      ],
+      "title": "run_backtestArguments",
+      "type": "object"
+    },
+    "name": "run_backtest"
+  },
+  {
+    "description": "Validate a dataset snapshot directory or SHA-256 manifest.",
+    "inputSchema": {
+      "properties": {
+        "dataset_path": {
+          "default": "data/synthetic/default",
+          "title": "Dataset Path",
+          "type": "string"
+        }
+      },
+      "title": "validate_datasetArguments",
+      "type": "object"
+    },
+    "name": "validate_dataset"
+  }
+]

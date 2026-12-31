@@ -15,6 +15,14 @@ from dotenv import load_dotenv
 from app.evaluation.statistics import compare_policies_paired
 
 GEMINI_TIMEOUT_SEC = 8.0
+# Default model ID. Override with the GEMINI_MODEL env var or the `model` argument.
+# NOTE: model IDs are retired over time; check https://ai.google.dev/gemini-api/docs/models.
+DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
+
+
+def resolve_gemini_model(model: str | None = None) -> str:
+    """Return the explicit model, else $GEMINI_MODEL, else the documented default."""
+    return (model or os.environ.get("GEMINI_MODEL", "").strip() or DEFAULT_GEMINI_MODEL).strip()
 
 
 def _load_api_key() -> str | None:
@@ -69,12 +77,13 @@ def analyze_experiment_with_gemini(
     exp_df: pd.DataFrame,
     baseline_policy_id: str = "current_replay",
     question: str | None = None,
-    model: str = "gemini-4-hydrogen",
+    model: str | None = None,
     timeout_sec: float = GEMINI_TIMEOUT_SEC,
 ) -> dict[str, Any]:
     """Generate an executive comparison narrative via Gemini API (`google-genai`) with strict timeout."""
     if exp_df.empty:
         return {"source": "none", "markdown": "No runs found for this experiment."}
+    model = resolve_gemini_model(model)
 
     mean_cols = [
         "on_time_delivery_rate",

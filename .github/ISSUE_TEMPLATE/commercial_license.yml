@@ -1,0 +1,41 @@
+name: Commercial license or pilot inquiry
+description: Use logsim without AGPL obligations, or have us run a pilot on your data
+labels: [commercial]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Issues are **public**. Don't post confidential details or data; we'll move to a private channel after replying.
+        Background: [COMMERCIAL-LICENSE.md](../blob/main/COMMERCIAL-LICENSE.md) and [docs/business/PILOT.md](../blob/main/docs/business/PILOT.md).
+  - type: dropdown
+    id: interest
+    attributes:
+      label: What are you interested in?
+      multiple: true
+      options:
+        - Commercial license (closed-source or hosted use)
+        - Pilot evaluation on our data
+        - Support retainer / custom policies or adapters
+    validations: {required: true}
+  - type: dropdown
+    id: org
+    attributes:
+      label: Organization type
+      options:
+        - Third-party logistics / returns processor
+        - Retailer or e-commerce brand
+        - Refurbisher or recommerce
+        - Battery / e-waste recycler
+        - Software vendor
+        - Research or education
+        - Other
+    validations: {required: true}
+  - type: textarea
+    id: use
+    attributes:
+      label: Intended use (one paragraph is plenty)
+    validations: {required: true}
+  - type: input
+    id: contact
+    attributes:
+      label: How should we reach you privately? (optional; this is public)

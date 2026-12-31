@@ -127,6 +127,7 @@ class ReverseLogisticsEnv(gym.Env[np.ndarray, np.ndarray]):
             "context": self.current_context,
             "vehicle_ids": list(self.vehicle_ids),
             "sim_time_minute": self.current_context.timestamp_minute,
+            "max_orders": self.max_orders,
         }
         return obs, info
 
@@ -151,6 +152,7 @@ class ReverseLogisticsEnv(gym.Env[np.ndarray, np.ndarray]):
             "context": next_ctx,
             "vehicle_ids": list(self.vehicle_ids),
             "sim_time_minute": next_ctx.timestamp_minute,
+            "max_orders": self.max_orders,
             "step_delta": delta,
             "constraint_violations": delta.constraint_violations,
         }

@@ -36,6 +36,7 @@ from app.experiments.scenarios import load_scenarios
 from app.policies.optimizers.ortools_dispatcher import ORToolsDispatchPolicy
 from app.policies.registry import build_policy
 from app.routing.adapters import GeoPoint, get_route_matrix
+from app.safe_ids import check_safe_id
 from app.simulation.engine import DecisionContext, HubCausalView, VehicleCausalView
 
 
@@ -483,6 +484,7 @@ def tool_create_scenario(
     version: str = "1.0.0",
 ) -> dict[str, Any]:
     """Create and persist a validated, versioned scenario YAML under configs/scenarios/."""
+    check_safe_id(scenario_id, "scenario_id")
     parsed_overlays = [
         ScenarioOverlay(
             overlay_type=OverlayType(str(ov["overlay_type"])),

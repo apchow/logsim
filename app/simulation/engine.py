@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from collections.abc import Callable
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -37,6 +38,7 @@ from app.routing.adapters import (
     compute_matrix_sha256,
     get_route_matrix,
 )
+from app.rto import RTO_SEALED_CONDITION, RTO_SEALED_INSPECTION_FACTOR
 from app.simulation.constraints import ConstraintGuard, VehicleRuntimeStatus
 from app.simulation.disruptions import ActiveDisruptionState, apply_static_scenario_overlays
 from app.simulation.event_log import EventLog
@@ -89,6 +91,12 @@ class DecisionContext:
     active_disruptions: tuple[str, ...]
     lane_distances_km: dict[tuple[str, str], float]
     lane_base_minutes: dict[tuple[str, str], float]
+    # (vehicle_id, order_ids) -> conservative minutes the engine would need for that pickup tour.
+    # Policies use it so their HOS decisions match the guard's. None when built outside the engine.
+    # Excluded from ==/repr: it is a helper, not state (two equal contexts hold different closures).
+    route_estimator: Callable[[str, list[str]], float] | None = field(
+        default=None, compare=False, repr=False
+    )
 
 
 @dataclass
@@ -189,6 +197,7 @@ class ReverseLogisticsSimulator:
         self.lane_base_minutes: dict[tuple[str, str], float] = {
             k: v.base_transit_minutes for k, v in self.lanes.items()
         }
+        self.routing_source = "dataset_lanes"
         self.routing_provider, self.route_matrix_sha256 = self._init_routing_matrix(
             routing_provider=routing_provider,
             routing_profile=routing_profile,
@@ -242,6 +251,14 @@ class ReverseLogisticsSimulator:
             o.order_id: OrderRuntimeRecord(order=o) for o in self.dataset.orders
         }
         self._visible_pending_ids: list[str] = []
+        # With `add_stops_to_routes_under_way`: the stops a collecting route has still to make, by vehicle.
+        # Pickups added at a decision are appended here and the route process picks them up.
+        self._route_stops: dict[str, list[OrderRuntimeRecord]] = {}
+        self._route_added: dict[str, bool] = {}
+        self._route_added_ids: dict[str, set[str]] = {}
+        self._route_served: dict[str, int] = {}
+        # Where the route's current leg and stop end, and when: (location, minute).
+        self._route_at: dict[str, tuple[str, float]] = {}
         self._step_delta = StepMetricsDelta()
         self._cumulative = StepMetricsDelta()
         self._epoch_index = 0
@@ -279,6 +296,10 @@ class ReverseLogisticsSimulator:
             dist_map, dur_map = active_matrix.to_lane_maps()
             self.lane_distances.update(dist_map)
             self.lane_base_minutes.update(dur_map)
+            # `routing_provider` is the *requested* provider; record what actually produced the
+            # numbers (e.g. "osrm_fallback" = planar approximation because no live server was used).
+            meta = active_matrix.raw_metadata
+            self.routing_source = str(meta.get("adapter") or meta.get("source") or "unknown")
             return routing_provider or active_matrix.provider, active_matrix.matrix_sha256
 
         loc_ids = sorted(self.locations.keys())
@@ -303,7 +324,12 @@ class ReverseLogisticsSimulator:
             return mins
         return max(5.0, (self._lane_distance(orig, dest) / 42.0) * 60.0)
 
-    def _effective_transit_minutes(self, orig: str, dest: str, speed_kmph: float) -> float:
+    # Upper end of the transit-noise range, used for conservative Hours-of-Service planning.
+    _MAX_TRANSIT_NOISE = 1.12
+
+    def _effective_transit_minutes(
+        self, orig: str, dest: str, speed_kmph: float, noise: float | None = None
+    ) -> float:
         if orig == dest:
             return 0.0
         dist = self._lane_distance(orig, dest)
@@ -312,8 +338,60 @@ class ReverseLogisticsSimulator:
         lane = self.lanes.get((orig, dest))
         if lane is not None and lane.is_cross_border:
             mult *= self.disruptions.cross_border_multiplier
-        noise = float(self.rng.uniform(0.92, 1.12))
+        if noise is None:
+            noise = float(self.rng.uniform(0.92, 1.12))
         return max(3.0, base * mult * noise)
+
+    def _estimate_route_minutes(self, vst: VehicleRuntimeStatus, order_ids: list[str]) -> float:
+        """Conservative duration of the pickup tour the engine would run for `orders`.
+
+        Mirrors `_vehicle_pickup_route_proc`: same stop sequencing, positioning leg, per-stop loading
+        dwell, return leg and dock unloading, with transit noise at its maximum so a route that passes
+        the Hours-of-Service check cannot overrun it through noise. Dock queueing is not predictable and
+        is not included.
+        """
+        records = [self._all_orders[oid] for oid in order_ids]
+        speed = vst.vehicle.speed_kmph
+        if vst.joinable_hub_id is not None:
+            # Adding to a route under way: the time until its current leg and stop are done, plus the
+            # rest of the route from there with the stops it still has to make.
+            vid = vst.vehicle.vehicle_id
+            rest = self._route_stops.get(vid, []) + [r for r in records if r not in self._route_stops.get(vid, [])]
+            hub = vst.joinable_hub_id
+            cur, until = self._route_at.get(vid, (vst.current_location_id, self.env.now))
+            ordered = self._optimize_stop_sequence(cur, rest, hub)
+            minutes = max(until, self.env.now) - vst.route_started_minute
+            for rec in ordered:
+                stop = rec.order.origin_id if rec.order.origin_id != hub else rec.order.destination_hub_id
+                minutes += self._effective_transit_minutes(cur, stop, speed, noise=self._MAX_TRANSIT_NOISE)
+                minutes += 4.0 + 1.5 * rec.order.quantity
+                cur = stop
+            minutes += self._effective_transit_minutes(cur, hub, speed, noise=self._MAX_TRANSIT_NOISE)
+            return minutes + 6.0 + 2.0 * (len(ordered) + self._route_served.get(vid, 0))
+        # The route process returns to the hub of whichever order is first in the batch, and batch
+        # order differs between a policy's planning and the guard's check. Take the worst case over
+        # the possible target hubs so the estimate does not depend on order.
+        worst = 0.0
+        for target_hub in sorted({self._resolve_hub_id(r.order) for r in records}):
+            ordered = self._optimize_stop_sequence(vst.current_location_id, records, target_hub)
+            cur = vst.current_location_id
+            minutes = 0.0
+            for rec in ordered:
+                stop = (
+                    rec.order.origin_id
+                    if rec.order.origin_id != target_hub
+                    else rec.order.destination_hub_id
+                )
+                minutes += self._effective_transit_minutes(
+                    cur, stop, speed, noise=self._MAX_TRANSIT_NOISE
+                )
+                minutes += 4.0 + 1.5 * rec.order.quantity
+                cur = stop
+            minutes += self._effective_transit_minutes(
+                cur, target_hub, speed, noise=self._MAX_TRANSIT_NOISE
+            )
+            worst = max(worst, minutes + 6.0 + 2.0 * len(ordered))
+        return worst
 
     def _schedule_background_processes(self) -> None:
         # 1. Order arrivals & cancellations
@@ -639,6 +717,7 @@ class ReverseLogisticsSimulator:
             active_disruptions=tuple(self.disruptions.active_overlay_labels),
             lane_distances_km=self.lane_distances,
             lane_base_minutes=self.lane_base_minutes,
+            route_estimator=lambda vid, oids: self._estimate_route_minutes(self.vehicles[vid], oids),
         )
 
     def advance_to_first_decision(self) -> DecisionContext:
@@ -665,6 +744,9 @@ class ReverseLogisticsSimulator:
             calendars=self.calendars,
             hub_storage_free=hub_free,
             lane_minutes_fn=self._lane_base_minutes,
+            route_minutes_fn=lambda vst, orders: self._estimate_route_minutes(
+                vst, [o.order_id for o in orders]
+            ),
         )
 
         self._step_delta.constraint_violations += check.violation_count
@@ -721,6 +803,11 @@ class ReverseLogisticsSimulator:
                 veh_batches.setdefault(item.vehicle_id, []).append(rec)
 
         for vid, batch in veh_batches.items():
+            vst = self.vehicles[vid]
+            if vst.joinable_hub_id is not None:
+                self._add_stops_to_route(vid, batch)
+                continue
+            vst.en_route = True  # reserved immediately, not when the process first runs
             self.env.process(self._vehicle_pickup_route_proc(vid, batch))
 
         self._epoch_index += 1
@@ -738,6 +825,36 @@ class ReverseLogisticsSimulator:
 
         next_ctx = self.build_causal_context()
         return next_ctx, self._step_delta, done
+
+    def _add_stops_to_route(self, vehicle_id: str, batch: list[OrderRuntimeRecord]) -> None:
+        """Give a route that is still collecting more pickups (`add_stops_to_routes_under_way`)."""
+        vst = self.vehicles[vehicle_id]
+        stops = self._route_stops[vehicle_id]
+        for rec in batch:
+            stops.append(rec)
+            self._route_added_ids[vehicle_id].add(rec.order.order_id)
+            sku = self.skus[rec.order.sku_id]
+            vst.route_load_kg += sku.unit_weight_kg * rec.order.quantity
+            vst.route_load_m3 += sku.unit_volume_m3 * rec.order.quantity
+            vst.route_load_units += rec.order.quantity
+            self.event_log.append(
+                timestamp_minute=self.env.now,
+                event_type=EventType.SHIPMENT_DISPATCHED,
+                entity_id=rec.order.order_id,
+                entity_type="shipment",
+                location_id=vst.current_location_id,
+                order_id=rec.order.order_id,
+                resource_id=vehicle_id,
+                payload={
+                    "vehicle_id": vehicle_id,
+                    "origin_id": rec.order.origin_id,
+                    "stop_count": len(stops),
+                    "added_to_route_under_way": True,
+                    "routing_provider": self.routing_provider,
+                    "matrix_sha256": self.route_matrix_sha256,
+                },
+            )
+        self._route_added[vehicle_id] = True
 
     def _optimize_stop_sequence(
         self,
@@ -789,6 +906,61 @@ class ReverseLogisticsSimulator:
                     break
         return ordered
 
+    def _conditions_worsened(self, planned: tuple[float, float]) -> bool:
+        """True when travel is now slower than when the route was checked against Hours-of-Service."""
+        return (
+            self.disruptions.transit_time_multiplier > planned[0] + 1e-9
+            or self.disruptions.cross_border_multiplier > planned[1] + 1e-9
+        )
+
+    def _stop_fits_shift(
+        self,
+        vst: VehicleRuntimeStatus,
+        route_start: float,
+        cur_loc: str,
+        rec: OrderRuntimeRecord,
+        stop_loc: str,
+        target_hub_id: str,
+        stops_after: int,
+    ) -> bool:
+        """Can the driver still pick up `rec` and get back to the hub within the shift?
+
+        Uses the conditions in force now, transit noise at its maximum and the same dwell and
+        unloading times as the route, like `_estimate_route_minutes`. Dock queueing is not included.
+        """
+        speed = vst.vehicle.speed_kmph
+        remaining = (
+            self._effective_transit_minutes(cur_loc, stop_loc, speed, noise=self._MAX_TRANSIT_NOISE)
+            + 4.0
+            + 1.5 * rec.order.quantity
+            + self._effective_transit_minutes(stop_loc, target_hub_id, speed, noise=self._MAX_TRANSIT_NOISE)
+            + 6.0
+            + 2.0 * stops_after
+        )
+        elapsed = self.env.now - route_start
+        return vst.worked_minutes_today + elapsed + remaining <= vst.max_shift_minutes
+
+    def _requeue_skipped_stop(self, rec: OrderRuntimeRecord, vehicle_id: str, cur_loc: str) -> None:
+        """Return a stop dropped by the mid-route re-plan to the pending queue."""
+        rec.status = OrderStatus.PENDING
+        rec.assigned_vehicle_id = None
+        if rec.order.order_id not in self._visible_pending_ids:
+            self._visible_pending_ids.append(rec.order.order_id)
+        self.event_log.append(
+            timestamp_minute=self.env.now,
+            event_type=EventType.EXCEPTION_RAISED,
+            entity_id=rec.order.order_id,
+            entity_type="hos_stop_skipped",
+            location_id=cur_loc,
+            order_id=rec.order.order_id,
+            resource_id=vehicle_id,
+            payload={
+                "reason": "driver_hos_replan",
+                "vehicle_id": vehicle_id,
+                "transit_multiplier": round(self.disruptions.transit_time_multiplier, 4),
+            },
+        )
+
     def _vehicle_pickup_route_proc(self, vehicle_id: str, batch: list[OrderRuntimeRecord]) -> Any:
         vst = self.vehicles[vehicle_id]
         veh = vst.vehicle
@@ -830,12 +1002,47 @@ class ReverseLogisticsSimulator:
                 },
             )
 
-        for rec in ordered_stops:
+        # Travel conditions the Hours-of-Service guard planned this route with. If they worsen while
+        # the route is under way (weather, carrier delay, customs), the rest of the tour is re-planned.
+        planned_conditions = (
+            self.disruptions.transit_time_multiplier,
+            self.disruptions.cross_border_multiplier,
+        )
+        served: list[OrderRuntimeRecord] = []
+
+        # The stops still to make. With `add_stops_to_routes_under_way` the list is shared with
+        # `_add_stops_to_route`, which appends pickups given to this route at later decisions.
+        joins = self.settings.add_stops_to_routes_under_way
+        queue = list(ordered_stops)
+        if joins:
+            self._route_stops[vehicle_id] = queue
+            self._route_added[vehicle_id] = False
+            self._route_added_ids[vehicle_id] = set()
+            self._route_served[vehicle_id] = 0
+            vst.joinable_hub_id = target_hub_id
+            vst.route_started_minute = start_time
+            vst.route_load_kg = sum(self.skus[r.order.sku_id].unit_weight_kg * r.order.quantity for r in batch)
+            vst.route_load_m3 = sum(self.skus[r.order.sku_id].unit_volume_m3 * r.order.quantity for r in batch)
+            vst.route_load_units = sum(r.order.quantity for r in batch)
+
+        while queue:
+            if joins and self._route_added[vehicle_id]:
+                queue[:] = self._optimize_stop_sequence(cur_loc, queue, target_hub_id)
+                self._route_added[vehicle_id] = False
+            rec = queue.pop(0)
             stop_loc = (
                 rec.order.origin_id
                 if rec.order.origin_id != target_hub_id
                 else rec.order.destination_hub_id
             )
+            if served and self._conditions_worsened(planned_conditions) and not self._stop_fits_shift(
+                vst, start_time, cur_loc, rec, stop_loc, target_hub_id, len(served) + 1
+            ):
+                self._requeue_skipped_stop(rec, vehicle_id, cur_loc)
+                continue
+            served.append(rec)
+            if joins:
+                self._route_served[vehicle_id] += 1
             dest_zone = stop_loc
             leg_km = self._lane_distance(cur_loc, dest_zone)
             leg_min = self._effective_transit_minutes(cur_loc, dest_zone, veh.speed_kmph)
@@ -851,6 +1058,8 @@ class ReverseLogisticsSimulator:
                     payload={"to_location": dest_zone, "distance_km": leg_km},
                 )
                 vst.busy_until_minute = max(vst.busy_until_minute, self.env.now + leg_min)
+                if joins:
+                    self._route_at[vehicle_id] = (dest_zone, self.env.now + leg_min + 4.0 + 1.5 * rec.order.quantity)
                 yield self.env.timeout(leg_min)
                 total_km += leg_km
                 cur_loc = dest_zone
@@ -865,11 +1074,35 @@ class ReverseLogisticsSimulator:
                     resource_id=vehicle_id,
                     payload={"at_location": cur_loc},
                 )
+            elif joins and rec.order.order_id in self._route_added_ids[vehicle_id]:
+                # A pickup added while the vehicle was already at this place: record the stop as an arrival
+                # so the pickup has a time after its dispatch.
+                self.event_log.append(
+                    timestamp_minute=self.env.now,
+                    event_type=EventType.VEHICLE_ARRIVED,
+                    entity_id=vehicle_id,
+                    entity_type="vehicle",
+                    location_id=cur_loc,
+                    order_id=rec.order.order_id,
+                    resource_id=vehicle_id,
+                    payload={"at_location": cur_loc, "added_stop": True},
+                )
             rec.status = OrderStatus.IN_TRANSIT
             # Dwell / loading time at stop
             load_min = 4.0 + 1.5 * rec.order.quantity
             vst.busy_until_minute = max(vst.busy_until_minute, self.env.now + load_min)
+            if joins:
+                self._route_at[vehicle_id] = (cur_loc, self.env.now + load_min)
             yield self.env.timeout(load_min)
+
+        ordered_stops = served
+        if joins:
+            # Heading back: the route takes no more pickups from here.
+            vst.joinable_hub_id = None
+            vst.route_load_kg = vst.route_load_m3 = 0.0
+            vst.route_load_units = 0
+            for d in (self._route_stops, self._route_added, self._route_added_ids, self._route_served, self._route_at):
+                d.pop(vehicle_id, None)
 
         # Return haul to destination return hub
         return_km = self._lane_distance(cur_loc, target_hub_id)
@@ -928,6 +1161,7 @@ class ReverseLogisticsSimulator:
         vst.worked_minutes_today += route_minutes
         vst.total_busy_minutes += route_minutes
         vst.busy_until_minute = self.env.now
+        vst.en_route = False
 
         # Costs & emissions (slightly scaled by vehicle mass load factor)
         batch_weight_kg = sum(
@@ -968,6 +1202,21 @@ class ReverseLogisticsSimulator:
         # Deliver orders & start triage pipeline
         for rec in ordered_stops:
             self.env.process(self._hub_triage_proc(rec, target_hub_id))
+
+    def _inspection_minutes(self, order: Order, sku: SKU) -> float:
+        """Hub inspection time for one order: the SKU's grading time scaled by quantity and disruptions.
+
+        An unopened return-to-origin parcel (``reported_condition == "rto_sealed"``) gets a seal and label
+        check instead of full grading, at :data:`app.rto.RTO_SEALED_INSPECTION_FACTOR` of that time.
+        """
+        minutes = (
+            sku.inspection_minutes
+            * max(1.0, order.quantity * 0.6)
+            * self.disruptions.inspection_time_multiplier
+        )
+        if order.reported_condition == RTO_SEALED_CONDITION:
+            minutes *= RTO_SEALED_INSPECTION_FACTOR
+        return minutes
 
     def _overflow_carrier_proc(self, rec: OrderRuntimeRecord) -> Any:
         order = rec.order
@@ -1079,11 +1328,7 @@ class ReverseLogisticsSimulator:
             insp_start = self.env.now
             inv.quarantined_units = max(0, inv.quarantined_units - order.quantity)
             inv.in_inspection_units += order.quantity
-            insp_duration = (
-                sku.inspection_minutes
-                * max(1.0, order.quantity * 0.6)
-                * self.disruptions.inspection_time_multiplier
-            )
+            insp_duration = self._inspection_minutes(order, sku)
             yield self.env.timeout(insp_duration)
             hub.inspection_busy_minutes += self.env.now - insp_start
             inv.in_inspection_units = max(0, inv.in_inspection_units - order.quantity)

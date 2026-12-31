@@ -35,7 +35,6 @@ logisticsbt export --experiment reverse_mvp_demo --format csv
 ## 5. Launch Dashboard or API
 
 ```bash
-python -m app.dashboard.gradio_app
 streamlit run app/dashboard/main.py
 uvicorn app.api.main:app --port 8000
 ```

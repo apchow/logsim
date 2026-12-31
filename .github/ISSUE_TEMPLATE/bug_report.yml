@@ -1,0 +1,20 @@
+name: Bug report
+description: Something in the simulator, a policy or an interface behaves wrongly
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations: {required: true}
+  - type: textarea
+    id: repro
+    attributes:
+      label: Exact command(s) to reproduce
+      description: Include seed, scenario and policy, e.g. `uv run logisticsbt simulate --policy fifo_edf --scenario baseline_normal --seed 42`
+      render: shell
+    validations: {required: true}
+  - type: input
+    id: version
+    attributes:
+      label: logsim version or git commit

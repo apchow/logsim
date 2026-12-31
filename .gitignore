@@ -13,6 +13,8 @@ mlruns/
 mlartifacts/
 artifacts/
 data/processed/
+# Downloaded by `logisticsbt calibrate-lade`; never committed
+data/raw/lade_p/
 *.duckdb
 *.duckdb.wal
 .env
@@ -20,3 +22,6 @@ data/processed/
 !.env.example
 *.key
 .secrets/
+
+# Regenerable from seed; verified by `logisticsbt verify-data` against data/expected_hashes.json
+data/synthetic/
