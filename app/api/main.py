@@ -14,6 +14,8 @@ from app.api.schemas import (
     AnalyzeRequest,
     BacktestRequest,
     BacktestResponse,
+    GameBatchRequest,
+    GameRunRequest,
     OptimizeRoutesRequest,
     RouteMatrixRequest,
     ScenarioCreateRequest,
@@ -39,9 +41,12 @@ from app.mcp_server.tools import (
     tool_create_scenario,
     tool_explain_decision,
     tool_get_route_matrix,
+    tool_list_game_failures,
     tool_optimize_routes,
     tool_query_events,
     tool_run_backtest,
+    tool_run_game,
+    tool_run_game_batch,
     tool_simulate_once,
     tool_validate_dataset,
 )
@@ -280,3 +285,43 @@ def compute_route_matrix(req: RouteMatrixRequest) -> dict[str, Any]:
         provider=req.provider,
         departure_minute=req.departure_minute,
     )
+
+
+@app.get("/game/failures")
+def game_failures() -> dict[str, Any]:
+    """Failure kinds, workaround ladder, and presets for the loop-breaker game."""
+    return tool_list_game_failures()
+
+
+@app.post("/game/run")
+def game_run(req: GameRunRequest) -> dict[str, Any]:
+    """Run one loop-breaker game; returns the full report and optional AI suggestions."""
+    try:
+        return tool_run_game(
+            preset=req.preset,
+            spec=req.spec,
+            seed=req.seed,
+            scenario_id=req.scenario_id,
+            dataset_path=req.dataset_path,
+            ai=req.ai,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@app.post("/game/batch")
+def game_batch(req: GameBatchRequest) -> dict[str, Any]:
+    """Run presets across seeds and summarize resolution rate per failure kind."""
+    try:
+        return tool_run_game_batch(
+            presets=req.presets,
+            seeds=req.seeds,
+            scenario_id=req.scenario_id,
+            dataset_path=req.dataset_path,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc

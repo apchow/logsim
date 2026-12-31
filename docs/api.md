@@ -35,6 +35,9 @@ Interactive OpenAPI docs are available at `http://127.0.0.1:8000/docs`.
 | `POST` | `/optimize/routes` | Solve constrained dispatch assignment using Google OR-Tools CP-SAT over candidate orders & vehicles |
 | `POST` | `/analyze` | Generate on-demand Gemini API (model from `GEMINI_MODEL`, default `gemini-2.5-flash`) executive comparison summary with 8s timeout & deterministic fallback |
 | `POST` | `/routing/matrix` | Compute or replay a deterministic cached OSRM / GraphHopper / Planar route matrix |
+| `GET` | `/game/failures` | List loop-breaker game failure kinds (with terminal flag), workaround kinds, default ladder, and presets |
+| `POST` | `/game/run` | Run one game from a `preset` or a raw `spec` (`kind:entity:minute[:severity]`); returns the report and, with `ai: true` on a breaking loop, reasoner suggestions. `422` on an unknown preset/kind, `404` on a missing `dataset_path` |
+| `POST` | `/game/batch` | Run `presets` across `seeds` and return breaking-loop counts and resolution rate per failure kind |
 | `POST` | `/bundles` | Upload a bring-your-own-data bundle as a raw `application/zip` body; returns row counts and the dataset hash, or a 422 `{file, row, field, message}` |
 | `POST` | `/evaluations` | Start `evaluate` on an uploaded bundle (or `"example"`) in one background worker; returns an evaluation id |
 | `GET` | `/evaluations/{evaluation_id}` | Evaluation state (`queued`, `running`, `done`, `failed`) and finished runs out of the total |
@@ -66,7 +69,7 @@ https servers, except `localhost`.
 
 ## Internal MCP Server (`logisticsbt mcp` / `logisticsbt-mcp`)
 
-Run `uv run logisticsbt mcp` (or `python -m app.mcp_server.server`) to expose 9 typed tools over MCP 2.x stdio backed by the same shared handlers:
+Run `uv run logisticsbt mcp` (or `python -m app.mcp_server.server`) to expose 12 typed tools over MCP 2.x stdio backed by the same shared handlers:
 - `run_backtest`
 - `get_backtest_results`
 - `compare_policies`
@@ -76,3 +79,6 @@ Run `uv run logisticsbt mcp` (or `python -m app.mcp_server.server`) to expose 9 
 - `explain_decision`
 - `create_scenario`
 - `validate_dataset`
+- `list_game_failures`
+- `run_game`
+- `run_game_batch`
