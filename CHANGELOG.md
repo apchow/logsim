@@ -56,7 +56,7 @@ First public, licensed release: from an MVP to a reproducible research tool with
 - Validation page (`python -m app.validation`): hand-computed cases, TSPLIB pr107 and an exact small-instance comparison, with expected vs actual values.
 - `logisticsbt verify-data`: synthetic data is regenerated from its seed and checked against a committed hash. Data are no longer stored in git.
 - Contract snapshots and drift tests for the REST API, the MCP tools and the Gradio endpoints, plus live smoke tests in CI.
-- Business kit: [docs/business/](docs/business/) (pilot scope, pricing hypotheses, outreach templates).
+- Business kit: [docs/business/](docs/business/) (pilot scope and partner one-pager).
 - CONTRIBUTING, CODE_OF_CONDUCT, SECURITY, CITATION, and issue and PR templates.
 
 ### Fixed
