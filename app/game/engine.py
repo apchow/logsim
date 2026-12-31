@@ -443,7 +443,7 @@ def summarize(reports: list[GameReport]) -> dict[str, Any]:
     for r in broken:
         if r.loop_reason:
             reason_counts[r.loop_reason] = reason_counts.get(r.loop_reason, 0) + 1
-    most_common = max(reason_counts, key=reason_counts.get) if reason_counts else None
+    most_common = max(reason_counts, key=reason_counts.__getitem__) if reason_counts else None
     resolution_by_kind: dict[str, dict[str, Any]] = {}
     for kind in FailureKind:
         k = kind.value
