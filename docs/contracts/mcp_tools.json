@@ -210,6 +210,15 @@
     "name": "get_route_matrix"
   },
   {
+    "description": "List loop-breaker game failure kinds, workaround ladder, and named presets.",
+    "inputSchema": {
+      "properties": {},
+      "title": "list_game_failuresArguments",
+      "type": "object"
+    },
+    "name": "list_game_failures"
+  },
+  {
     "description": "Solve constrained pickup-dispatching assignment using Google OR-Tools CP-SAT.",
     "inputSchema": {
       "properties": {
@@ -386,6 +395,117 @@
       "type": "object"
     },
     "name": "run_backtest"
+  },
+  {
+    "description": "Inject failures into the network, try the workaround ladder, stop at BREAKING_LOOP or CLEARED.",
+    "inputSchema": {
+      "properties": {
+        "ai": {
+          "default": false,
+          "title": "Ai",
+          "type": "boolean"
+        },
+        "dataset_path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dataset Path"
+        },
+        "preset": {
+          "default": "address_fail",
+          "title": "Preset",
+          "type": "string"
+        },
+        "scenario_id": {
+          "default": "baseline_normal",
+          "title": "Scenario Id",
+          "type": "string"
+        },
+        "seed": {
+          "default": 42,
+          "title": "Seed",
+          "type": "integer"
+        },
+        "spec": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Spec"
+        }
+      },
+      "title": "run_gameArguments",
+      "type": "object"
+    },
+    "name": "run_game"
+  },
+  {
+    "description": "Run game presets across seeds and summarize resolution rate per failure kind.",
+    "inputSchema": {
+      "properties": {
+        "dataset_path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dataset Path"
+        },
+        "presets": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Presets"
+        },
+        "scenario_id": {
+          "default": "baseline_normal",
+          "title": "Scenario Id",
+          "type": "string"
+        },
+        "seeds": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "integer"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Seeds"
+        }
+      },
+      "title": "run_game_batchArguments",
+      "type": "object"
+    },
+    "name": "run_game_batch"
   },
   {
     "description": "Validate a dataset snapshot directory or SHA-256 manifest.",
