@@ -24,31 +24,31 @@ Actual figures are measured from the data without the simulator. Simulated figur
 
 | Figure | Actual | Simulated | Gap (simulated - actual) |
 |---|---:|---:|---:|
-| Picked up by the end of the window | 99.9 % | 95.4 % ± 0.1 % | -4.5 pts |
-| Picked up inside the window | 75.4 % | 68.4 % ± 0.4 % | -7.0 pts |
+| Picked up by the end of the window | 99.9 % | 95.9 % ± 0.1 % | -4.0 pts |
+| Picked up inside the window | 75.4 % | 69.0 % ± 0.3 % | -6.4 pts |
 | Pickups per courier-day (mean) | 22.93 | 22.42 ± 0.00 | -0.51 |
 | Pickups per courier-day (median) | 21.00 | 20.00 ± 0.00 | -1.00 |
-| Working span per courier-day, minutes (mean) | 406.2 | 383.9 ± 0.5 | -22.3 |
-| Working span per courier-day, minutes (median) | 527.0 | 495.4 ± 0.8 | -31.6 |
+| Working span per courier-day, minutes (mean) | 406.2 | 380.6 ± 0.2 | -25.6 |
+| Working span per courier-day, minutes (median) | 527.0 | 495.5 ± 0.9 | -31.5 |
 
 In the data, a courier picks a parcel up a median 100 minutes after accepting it (middle half 52 to 165 minutes). In the simulation the parcel is handed to the courier at the first decision after it is accepted, so how soon the simulated courier gets there depends on whether they are free, the travel time and the stop time.
 
 ## How faithfully the record was replayed
 
-Over all seeds, 37,737 of 45,170 logged dispatches (83.5 %) were reproduced within one decision interval (30 minutes), 7,433 later and 0 never. The policy tried and was refused 16,736 times (courier still out, over capacity or out of driver hours).
+Over all seeds, 37,941 of 45,170 logged dispatches (84.0 %) were reproduced within one decision interval (30 minutes), 7,229 later and 0 never. The policy tried and was refused 10,554 times (courier still out, over capacity or out of driver hours).
 
 This meets the 80 % bar the plan set for a faithful replay.
 
-Why parcels waited past their logged dispatch time, counted at every decision a parcel was due and still waiting (16,801 parcel-decisions over all seeds):
+Why parcels waited past their logged dispatch time, counted at every decision a parcel was due and still waiting (10,599 parcel-decisions over all seeds):
 
 | Reason | Parcel-decisions | Share |
 |---|---:|---:|
 | The backlog was longer than the orders the policy can see, and it was not among them | 0 | 0.0 % |
-| The simulator had not released the order yet (it is created at the decision itself) | 355 | 2.1 % |
-| The courier was still out on an earlier trip | 10,692 | 63.6 % |
+| The simulator had not released the order yet (it is created at the decision itself) | 355 | 3.3 % |
+| The courier was still out on an earlier trip | 10,244 | 96.7 % |
 | It was outside the courier's 06:00 to 22:00 day | 0 | 0.0 % |
-| The courier had used up the day's driver hours | 5,106 | 30.4 % |
-| The trip would have run past the driver's hours or the courier was full | 648 | 3.9 % |
+| The courier had used up the day's driver hours | 0 | 0.0 % |
+| The trip would have run past the driver's hours or the courier was full | 0 | 0.0 % |
 
 Most waits left were a courier out on a round that could not take the parcel: the round was already heading back to the hub, or adding the stop would have run past the driver's shift.
 
@@ -60,7 +60,7 @@ In the data, 0.0 % of pickups fall outside the simulator's 06:00 to 22:00 driver
 
 - Courier speed: median 6.1 km/h over 3,844 legs between pickups at different areas of interest at most 30 minutes apart (middle half 3.3 to 10.8 km/h). Set to **10 km/h** (clipped to the simulator's range).
 - Time between two pickups at the same area of interest: median 7.0 minutes over 2,738 pairs; the simulator uses a fixed 5.5 minutes per one-parcel stop and has no setting to change it.
-- Driver shift: 95 % of real courier-days span at most 638.7 minutes from first pickup to last. Cap set to **660 minutes** (the simulator's default is 540).
+- Driver shift: 95 % of real courier-days span at most 638.7 minutes from first pickup to last, and at most 745.8 minutes with the trips to and from the hub and the unloading that the simulator also counts. Cap set to **750 minutes** (the simulator's default is 540).
 - Distances: 38,220 lanes between the zones and the hub, median 2.03 km; 34.9 % are under 1.5 km, which the simulator would count as 1.5 km without lanes.
 - Accept to pickup: median 100.0 minutes in the data. 6,952 of 9,034 parcels (77.0 %) were accepted more than 30 minutes before their window opened and are logged 30 minutes before it.
 
@@ -69,7 +69,7 @@ In the data, 0.0 % of pickups fall outside the simulator's 06:00 to 22:00 driver
 Every change made to fit the data, with its reason. Nothing else was tuned.
 
 1. Courier speed set to the speed fitted from the data, for every vehicle. The simulator's travel time is distance over vehicle speed, and nothing else in the data says how fast couriers move.
-2. Driver shift cap set from the data: the 95th percentile courier-day span, rounded up to 30 minutes, between 540 and 960 minutes. The first replay on this data ran couriers out of driver hours while the real ones were still picking up: many real courier-days run longer than the simulator's default 540-minute shift from first pickup to last (the share is under How faithfully the record was replayed). The 06:00 to 22:00 driver day already covered the real pickups, so it is kept.
+2. Driver shift cap set from the data: the 95th percentile courier-day counted the way the simulator counts a driver's day, rounded up to 30 minutes, between 540 and 960 minutes. The first replay on this data ran couriers out of driver hours while the real ones were still picking up: many real courier-days run longer than the simulator's default 540-minute shift from first pickup to last (the share is under How faithfully the record was replayed). The data's day runs from the first pickup to the last, but the simulator's driver hours also count the trip out from the hub, the trip back and unloading, so each real courier-day is counted with those added (at the fitted speed and the simulator's unloading time). With the cap from the first-to-last span alone (660 minutes), used up driver hours were behind 30 % of the remaining waits; with the hub trips counted they are behind none, and on the 5 seeds pickups by the end of the window rose from 95.4 % to 95.9 % and inside the window from 68.4 % to 69.0 %. The 06:00 to 22:00 driver day already covered the real pickups, so it is kept.
 3. Orders visible to the replay at each decision raised from 50 to 1000 (the simulator's upper limit was raised from 50 for this). The policy sees only the most urgent orders across all couriers. With 50, the backlog was longer than that, so couriers who were free could not see their own parcels that were due; this was 91 % of all the waits in the first replay.
 4. Distances given to the simulator as lanes between every pair of zones and the hub. Without lanes the simulator counts every hop as at least 1.5 km, and many hops here are shorter (the share is under Fitted and measured settings), so each stop cost travel time real couriers don't spend.
 5. Couriers can add pickups to the round they are on (the simulator's `add_stops_to_routes_under_way` switch, off by default and on only here). Without it a courier out on a round can't take a new parcel until they are back at the hub and unloaded, which was most of the waits left after the two changes above. Real couriers add parcels to the round they are on. A parcel is only added if the longer round still fits the driver's shift.

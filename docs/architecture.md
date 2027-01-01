@@ -21,8 +21,18 @@ flowchart TD
     Log --> Eval["KPI Engine + Paired Multi-Seed Stats"]
     Eval --> Reg["DuckDB + Parquet + MLflow Registry"]
     Routing["Cached Routing Adapters (OSRM | GraphHopper | Planar)"] --> Sim
-    Reg --> Outputs["Typer CLI | FastAPI | Streamlit dashboard | MCP Server (9 Tools) | HTML & PDF Reports"]
+    Reg --> Outputs["Typer CLI | FastAPI | Streamlit dashboard | MCP Server (12 Tools) | HTML & PDF Reports"]
 ```
+
+## Loop-Breaker Failure Game
+
+`app/game/` is a stress harness that sits beside the backtester rather than inside SimPy:
+
+- **`GameNetwork`** (`network.py`) is a mutable snapshot built from a `NetworkDataset`: hub storage and inspection state, vehicle location/availability/hazmat certification, the inter-hub lane graph, and per-order quantity, handling class, and promise window.
+- **Failures** (`failures.py`) are `FailureSpec(kind, entity_id, trigger_minute, severity, affected_order_ids)`. Each one mutates the network: `vehicle_breakdown` marks a vehicle broken, `inter_hub_lane_blocked` removes a lane, `weather_disruption` / `port_customs_delay` / `lead_time_increase` add network-wide delay that erodes promise slack, `demand_mix_shift` fills hub storage, `new_customer_promise_policy` and `pickup_refusal` shrink promise windows, and `sku_availability_shock` marks a SKU short so holding its orders cannot help. `address_fail` and `sku_recall_hold` are terminal and stop the game immediately.
+- **Engine** (`engine.py`) tries the workaround ladder in order. Every rung has a feasibility check against current network state, and a successful rung applies its own state change, so later failures see the consequences of earlier fixes. `reassign_vehicle` uses one shared vehicle-selection function for both checking and dispatching, so a hazmat order is only ever given a certified, reachable vehicle with enough capacity.
+- **Outcome**: `CLEARED` when every failure is resolved, otherwise `BREAKING_LOOP` with the failed node, order, and full timeline. `run_seeds` + `summarize` give per-kind resolution rates.
+- **Reasoner** (`reasoner.py`) sends a breaking-loop report to Claude or Gemini under a hard timeout and returns Markdown ideas for new failure kinds and workarounds; without a key it returns a deterministic suggestion.
 
 ## Leakage Prevention & Cryptographic Provenance
 

@@ -42,6 +42,6 @@ What makes it trustworthy:
 
 ## Commercial terms
 
-Fixed fee, agreed up front. See [PRICING.md](PRICING.md) for how pilots, commercial licenses and support fit together.
+Fixed fee, agreed up front. See [COMMERCIAL-LICENSE.md](../../COMMERCIAL-LICENSE.md) for commercial licenses.
 
 **Start:** open a "Commercial license or pilot inquiry" issue on the repository, or run `logisticsbt evaluate` on the [example](../../examples/byod_template/) to see the report format first.

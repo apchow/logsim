@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Added
+- Loop-breaker failure game (`app/game/`): injects one of 19 failure kinds, walks a workaround ladder and stops at `BREAKING_LOOP`. Available from `logisticsbt game`, `/game/*` and three MCP tools. The old Gradio game tab is not included, because Gradio was removed for security.
+
 ### Security
 - orjson is no longer installed. Its four advisories (PYSEC-2026-4403 to 4406) have no fixed release, and it only came in through Gradio, so the Gradio dashboard is removed. pip-audit in CI now checks every locked dependency, extras included, with no ignored advisories, and CI installs exactly the locked versions (`uv sync --locked`).
 
@@ -53,7 +56,7 @@ First public, licensed release: from an MVP to a reproducible research tool with
 - Validation page (`python -m app.validation`): hand-computed cases, TSPLIB pr107 and an exact small-instance comparison, with expected vs actual values.
 - `logisticsbt verify-data`: synthetic data is regenerated from its seed and checked against a committed hash. Data are no longer stored in git.
 - Contract snapshots and drift tests for the REST API, the MCP tools and the Gradio endpoints, plus live smoke tests in CI.
-- Business kit: [docs/business/](docs/business/) (pilot scope, pricing hypotheses, outreach templates).
+- Business kit: [docs/business/](docs/business/) (pilot scope and partner one-pager).
 - CONTRIBUTING, CODE_OF_CONDUCT, SECURITY, CITATION, and issue and PR templates.
 
 ### Fixed

@@ -552,3 +552,68 @@ def tool_validate_dataset(dataset_path: str = "data/synthetic/default") -> dict[
     ds = load_dataset_snapshot(target)
     report = validate_network_dataset(ds)
     return {"kind": "network_dataset", **report.model_dump(mode="json")}
+
+
+def tool_list_game_failures() -> dict[str, Any]:
+    """List game failure kinds (with terminal flag), workaround kinds, the default ladder and presets."""
+    from app.game import (
+        DEFAULT_WORKAROUND_LADDER,
+        PRESETS,
+        TERMINAL_FAILURE_KINDS,
+        WORKAROUND_KINDS,
+        FailureKind,
+    )
+
+    return {
+        "failure_kinds": [
+            {"kind": k.value, "terminal": k in TERMINAL_FAILURE_KINDS} for k in FailureKind
+        ],
+        "workaround_kinds": [w.value for w in WORKAROUND_KINDS],
+        "default_ladder": [w.value for w in DEFAULT_WORKAROUND_LADDER],
+        "presets": list(PRESETS),
+    }
+
+
+def tool_run_game(
+    preset: str = "address_fail",
+    spec: str | None = None,
+    seed: int = 42,
+    scenario_id: str = "baseline_normal",
+    dataset_path: str | None = None,
+    ai: bool = False,
+) -> dict[str, Any]:
+    """Inject failures, walk the workaround ladder, and report CLEARED or BREAKING_LOOP.
+
+    `spec` (`kind:entity:minute[:severity]`) overrides `preset`. With `ai=True`, a breaking loop
+    also returns reasoner suggestions (deterministic fallback when no API key is configured).
+    """
+    from dataclasses import asdict
+
+    from app.game import loop_payload, resolve_specs, run_game, suggest_from_loop
+
+    label, specs = resolve_specs(preset, spec)
+    ds = resolve_dataset_input(dataset_path, seed=seed)
+    report = run_game(ds, specs, seed=seed, scenario_id=scenario_id)
+    out: dict[str, Any] = {"label": label, "report": asdict(report)}
+    if ai and report.status == "BREAKING_LOOP":
+        out["suggestion"] = suggest_from_loop(loop_payload(report))
+    return out
+
+
+def tool_run_game_batch(
+    presets: list[str] | None = None,
+    seeds: list[int] | None = None,
+    scenario_id: str = "baseline_normal",
+    dataset_path: str | None = None,
+) -> dict[str, Any]:
+    """Run each preset across seeds and summarize breaking loops and resolution rate per failure kind."""
+    from app.game import run_seeds, specs_from_preset, summarize
+
+    names = presets or ["vehicle_breakdown", "warehouse_capacity_reduction", "port_customs_delay", "address_fail"]
+    seed_list = seeds or [42, 101, 202]
+    specs_by_name = {n: specs_from_preset(n) for n in names}  # validate every name before running
+    ds = resolve_dataset_input(dataset_path, seed=seed_list[0])
+    reports = []
+    for specs in specs_by_name.values():
+        reports.extend(run_seeds(ds, specs, seeds=seed_list, scenario_id=scenario_id))
+    return {"presets": names, "seeds": seed_list, "summary": summarize(reports)}

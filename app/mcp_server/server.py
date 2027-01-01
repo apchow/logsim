@@ -12,9 +12,12 @@ from app.mcp_server.tools import (
     tool_explain_decision,
     tool_get_backtest_results,
     tool_get_route_matrix,
+    tool_list_game_failures,
     tool_optimize_routes,
     tool_query_events,
     tool_run_backtest,
+    tool_run_game,
+    tool_run_game_batch,
     tool_validate_dataset,
 )
 
@@ -122,6 +125,36 @@ def create_scenario(
 def validate_dataset(dataset_path: str = "data/synthetic/default") -> dict[str, Any]:
     """Validate a dataset snapshot directory or SHA-256 manifest."""
     return tool_validate_dataset(dataset_path)
+
+
+@mcp.tool()
+def list_game_failures() -> dict[str, Any]:
+    """List loop-breaker game failure kinds, workaround ladder, and named presets."""
+    return tool_list_game_failures()
+
+
+@mcp.tool()
+def run_game(
+    preset: str = "address_fail",
+    spec: str | None = None,
+    seed: int = 42,
+    scenario_id: str = "baseline_normal",
+    dataset_path: str | None = None,
+    ai: bool = False,
+) -> dict[str, Any]:
+    """Inject failures into the network, try the workaround ladder, stop at BREAKING_LOOP or CLEARED."""
+    return tool_run_game(preset, spec, seed, scenario_id, dataset_path, ai)
+
+
+@mcp.tool()
+def run_game_batch(
+    presets: list[str] | None = None,
+    seeds: list[int] | None = None,
+    scenario_id: str = "baseline_normal",
+    dataset_path: str | None = None,
+) -> dict[str, Any]:
+    """Run game presets across seeds and summarize resolution rate per failure kind."""
+    return tool_run_game_batch(presets, seeds, scenario_id, dataset_path)
 
 
 def main() -> None:
