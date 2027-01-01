@@ -300,7 +300,11 @@ class OSRMClientAdapter(RoutingAdapter):
         if self.base_url and all_have_geo:
             try:
                 pts = origins + destinations
-                coords = ";".join(f"{float(p.lon)},{float(p.lat)}" for p in pts)
+                coords = ";".join(
+                    f"{float(p.lon)},{float(p.lat)}"
+                    for p in pts
+                    if p.lon is not None and p.lat is not None
+                )
                 src_idx = ";".join(str(i) for i in range(len(origins)))
                 dst_idx = ";".join(str(len(origins) + j) for j in range(len(destinations)))
                 url = f"{self.base_url}/table/v1/{safe_profile}/{coords}"
@@ -365,8 +369,16 @@ class GraphHopperClientAdapter(RoutingAdapter):
         if self.base_url and all_have_geo:
             try:
                 body_req: dict[str, Any] = {
-                    "from_points": [[float(p.lon), float(p.lat)] for p in origins],
-                    "to_points": [[float(p.lon), float(p.lat)] for p in destinations],
+                    "from_points": [
+                        [float(p.lon), float(p.lat)]
+                        for p in origins
+                        if p.lon is not None and p.lat is not None
+                    ],
+                    "to_points": [
+                        [float(p.lon), float(p.lat)]
+                        for p in destinations
+                        if p.lon is not None and p.lat is not None
+                    ],
                     "out_arrays": ["distances", "times"],
                     "vehicle": safe_vehicle,
                 }
