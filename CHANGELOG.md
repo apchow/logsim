@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Added
+- Opt-in engine switch `add_stops_while_heading_back` (off by default, left out of the config hash while off). With `add_stops_to_routes_under_way` on, a courier on the way back to the hub can still be given pickups and turns round from the point reached instead of finishing the trip back first. The LaDe-P calibration leaves it off: on its 5 seeds it lifts pickups by the end of the window from 95.9 % to 96.2 % and dispatches replayed on time from 84.0 % to 88.4 %, but pickups inside the window fall from 69.0 % to 67.5 % (real 75.4 %), because more parcels are collected before their window opens.
 - Loop-breaker failure game (`app/game/`): injects one of 19 failure kinds, walks a workaround ladder and stops at `BREAKING_LOOP`. Available from `logisticsbt game`, `/game/*` and three MCP tools. The old Gradio game tab is not included, because Gradio was removed for security.
 
 ### Security
