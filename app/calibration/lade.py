@@ -815,7 +815,8 @@ class SimResult:
 
 
 def simulate(bundle_dir: Path, seeds: tuple[int, ...], work_dir: Path,
-             max_visible: int = MAX_VISIBLE_ORDERS, add_stops: bool = True) -> SimResult:
+             max_visible: int = MAX_VISIBLE_ORDERS, add_stops: bool = True,
+             heading_back: bool = False) -> SimResult:
     """Replay the bundle's dispatch log with ``history_replay`` on each seed and measure the three figures."""
     from app.data.bundle import load_bundle
     from app.experiments.benchmark import bench_settings
@@ -831,6 +832,7 @@ def simulate(bundle_dir: Path, seeds: tuple[int, ...], work_dir: Path,
         "decision_interval_minutes": DECISION_INTERVAL_MINUTES,
         "max_visible_orders": max_visible,
         "add_stops_to_routes_under_way": add_stops,
+        "add_stops_while_heading_back": add_stops and heading_back,
         "max_vehicles_in_obs": MAX_COURIERS,
     })})
     orders = pd.DataFrame([o.model_dump(include={"order_id", "origin_id", "promise_window_start_minute",
