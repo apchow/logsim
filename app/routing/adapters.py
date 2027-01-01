@@ -238,7 +238,10 @@ class PlanarCachedAdapter(RoutingAdapter):
 
 _OSRM_PROFILES: dict[str, str] = {
     "driving": "driving",
-    "car": "car",
+    "car": "driving",
+    "van": "driving",
+    "ev_van": "driving",
+    "truck": "driving",
     "bike": "bike",
     "cycling": "bike",
     "foot": "foot",
@@ -328,11 +331,11 @@ class OSRMClientAdapter(RoutingAdapter):
                 return self._planar_fallback(
                     origins,
                     destinations,
-                    safe_profile,
+                    profile,
                     {"source": "osrm_offline_fallback", "error": type(exc).__name__},
                 )
 
-        return self._planar_fallback(origins, destinations, safe_profile, {"adapter": "osrm_fallback"})
+        return self._planar_fallback(origins, destinations, profile, {"adapter": "osrm_fallback"})
 
 
 class GraphHopperClientAdapter(RoutingAdapter):
@@ -400,12 +403,12 @@ class GraphHopperClientAdapter(RoutingAdapter):
                 return self._planar_fallback(
                     origins,
                     destinations,
-                    safe_vehicle,
+                    profile,
                     {"source": "graphhopper_offline_fallback", "error": type(exc).__name__},
                 )
 
         return self._planar_fallback(
-            origins, destinations, safe_vehicle, {"adapter": "graphhopper_fallback"}
+            origins, destinations, profile, {"adapter": "graphhopper_fallback"}
         )
 
 
