@@ -8,6 +8,7 @@ import math
 from abc import ABC, abstractmethod
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import httpx
 from pydantic import BaseModel, Field
@@ -235,6 +236,38 @@ class PlanarCachedAdapter(RoutingAdapter):
         }
 
 
+_OSRM_PROFILES: dict[str, str] = {
+    "driving": "driving",
+    "car": "car",
+    "bike": "bike",
+    "cycling": "bike",
+    "foot": "foot",
+    "walking": "foot",
+}
+
+_GRAPHHOPPER_VEHICLES: dict[str, str] = {
+    "driving": "car",
+    "car": "car",
+    "van": "car",
+    "ev_van": "car",
+    "truck": "truck",
+    "bike": "bike",
+    "cycling": "bike",
+    "foot": "foot",
+    "walking": "foot",
+}
+
+
+def _validate_base_url(base_url: str | None) -> str | None:
+    if not base_url:
+        return None
+    cleaned = base_url.rstrip("/")
+    parts = urlsplit(cleaned)
+    if parts.scheme not in ("http", "https") or not parts.netloc:
+        raise ValueError(f"Routing adapter base_url must use http:// or https://: {cleaned!r}")
+    return cleaned
+
+
 class OSRMClientAdapter(RoutingAdapter):
     """OSRM Table API adapter with local cache and deterministic offline fallback."""
 
@@ -248,7 +281,7 @@ class OSRMClientAdapter(RoutingAdapter):
         timeout_sec: float = 4.0,
     ) -> None:
         super().__init__(cache_path=cache_path)
-        self.base_url = base_url.rstrip("/") if base_url else None
+        self.base_url = _validate_base_url(base_url)
         self.timeout_sec = timeout_sec
 
     def _fetch_matrix(
@@ -257,14 +290,20 @@ class OSRMClientAdapter(RoutingAdapter):
         destinations: list[GeoPoint],
         profile: str,
     ) -> tuple[list[list[float]], list[list[float]], dict[str, Any]]:
-        all_have_geo = all(p.lat is not None and p.lon is not None for p in origins + destinations)
+        safe_profile = _OSRM_PROFILES.get(profile.lower())
+        if safe_profile is None:
+            raise ValueError(f"Unsupported OSRM routing profile: {profile!r}")
+        all_have_geo = all(
+            p.lat is not None and p.lon is not None and math.isfinite(float(p.lat)) and math.isfinite(float(p.lon))
+            for p in origins + destinations
+        )
         if self.base_url and all_have_geo:
             try:
                 pts = origins + destinations
-                coords = ";".join(f"{p.lon},{p.lat}" for p in pts)
+                coords = ";".join(f"{float(p.lon)},{float(p.lat)}" for p in pts)
                 src_idx = ";".join(str(i) for i in range(len(origins)))
                 dst_idx = ";".join(str(len(origins) + j) for j in range(len(destinations)))
-                url = f"{self.base_url}/table/v1/{profile}/{coords}"
+                url = f"{self.base_url}/table/v1/{safe_profile}/{coords}"
                 resp = httpx.get(
                     url,
                     params={
@@ -273,6 +312,7 @@ class OSRMClientAdapter(RoutingAdapter):
                         "annotations": "distance,duration",
                     },
                     timeout=self.timeout_sec,
+                    follow_redirects=False,
                 )
                 if resp.status_code == 200:
                     body = resp.json()
@@ -284,11 +324,11 @@ class OSRMClientAdapter(RoutingAdapter):
                 return self._planar_fallback(
                     origins,
                     destinations,
-                    profile,
+                    safe_profile,
                     {"source": "osrm_offline_fallback", "error": type(exc).__name__},
                 )
 
-        return self._planar_fallback(origins, destinations, profile, {"adapter": "osrm_fallback"})
+        return self._planar_fallback(origins, destinations, safe_profile, {"adapter": "osrm_fallback"})
 
 
 class GraphHopperClientAdapter(RoutingAdapter):
@@ -305,7 +345,7 @@ class GraphHopperClientAdapter(RoutingAdapter):
         timeout_sec: float = 4.0,
     ) -> None:
         super().__init__(cache_path=cache_path)
-        self.base_url = base_url.rstrip("/") if base_url else None
+        self.base_url = _validate_base_url(base_url)
         self.api_key = api_key
         self.timeout_sec = timeout_sec
 
@@ -315,14 +355,20 @@ class GraphHopperClientAdapter(RoutingAdapter):
         destinations: list[GeoPoint],
         profile: str,
     ) -> tuple[list[list[float]], list[list[float]], dict[str, Any]]:
-        all_have_geo = all(p.lat is not None and p.lon is not None for p in origins + destinations)
+        safe_vehicle = _GRAPHHOPPER_VEHICLES.get(profile.lower())
+        if safe_vehicle is None:
+            raise ValueError(f"Unsupported GraphHopper routing profile: {profile!r}")
+        all_have_geo = all(
+            p.lat is not None and p.lon is not None and math.isfinite(float(p.lat)) and math.isfinite(float(p.lon))
+            for p in origins + destinations
+        )
         if self.base_url and all_have_geo:
             try:
                 body_req: dict[str, Any] = {
-                    "from_points": [[p.lon, p.lat] for p in origins],
-                    "to_points": [[p.lon, p.lat] for p in destinations],
+                    "from_points": [[float(p.lon), float(p.lat)] for p in origins],
+                    "to_points": [[float(p.lon), float(p.lat)] for p in destinations],
                     "out_arrays": ["distances", "times"],
-                    "vehicle": profile,
+                    "vehicle": safe_vehicle,
                 }
                 params = {"key": self.api_key} if self.api_key else {}
                 resp = httpx.post(
@@ -330,6 +376,7 @@ class GraphHopperClientAdapter(RoutingAdapter):
                     json=body_req,
                     params=params,
                     timeout=self.timeout_sec,
+                    follow_redirects=False,
                 )
                 if resp.status_code == 200:
                     body = resp.json()
@@ -341,12 +388,12 @@ class GraphHopperClientAdapter(RoutingAdapter):
                 return self._planar_fallback(
                     origins,
                     destinations,
-                    profile,
+                    safe_vehicle,
                     {"source": "graphhopper_offline_fallback", "error": type(exc).__name__},
                 )
 
         return self._planar_fallback(
-            origins, destinations, profile, {"adapter": "graphhopper_fallback"}
+            origins, destinations, safe_vehicle, {"adapter": "graphhopper_fallback"}
         )
 
 

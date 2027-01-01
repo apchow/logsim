@@ -54,6 +54,24 @@ def test_dataset_path_outside_roots_is_refused() -> None:
     assert r.status_code == 403
     r = client.post("/backtest", json={"dataset_path": "/etc", "seeds": [1]})
     assert r.status_code == 403
+    r = client.post("/game/run", json={"dataset_path": "../pyproject.toml"})
+    assert r.status_code == 403
+    r = client.post("/game/batch", json={"dataset_path": "../pyproject.toml"})
+    assert r.status_code == 403
+
+
+def test_routing_adapter_rejects_unsafe_profile_and_scheme() -> None:
+    from app.routing.adapters import GeoPoint, OSRMClientAdapter
+
+    with pytest.raises(ValueError):
+        OSRMClientAdapter(base_url="file:///etc/passwd")
+    adapter = OSRMClientAdapter(base_url="https://router.example.com", cache_path=None)
+    with pytest.raises(ValueError):
+        adapter.get_route_matrix(
+            origins=[GeoPoint(location_id="A", x=0.0, y=0.0, lat=12.97, lon=77.59)],
+            destinations=[GeoPoint(location_id="B", x=1.0, y=1.0, lat=12.98, lon=77.60)],
+            profile="../../admin",
+        )
 
 
 def test_synthetic_output_dir_outside_roots_is_refused(tmp_path: Path) -> None:
