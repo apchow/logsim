@@ -12,7 +12,10 @@ from uuid import uuid4
 import numpy as np
 import simpy
 
+import os as _os
 from app.config import SimulationSettings
+_STOP_FIXED = float(_os.environ.get('SCRATCH_STOP_FIXED', '4.0'))
+_MIN_SPEED = float(_os.environ.get('SCRATCH_MIN_SPEED', '10.0'))
 from app.domain.entities import (
     SKU,
     InventoryPosition,
@@ -337,7 +340,7 @@ class ReverseLogisticsSimulator:
         if orig == dest:
             return 0.0
         dist = self._lane_distance(orig, dest)
-        base = (dist / max(10.0, speed_kmph)) * 60.0
+        base = (dist / max(_MIN_SPEED, speed_kmph)) * 60.0
         mult = self.disruptions.transit_time_multiplier
         lane = self.lanes.get((orig, dest))
         if lane is not None and lane.is_cross_border:
@@ -374,7 +377,7 @@ class ReverseLogisticsSimulator:
                     leg = max(leg, self._effective_transit_minutes(hub, stop, speed, noise=self._MAX_TRANSIT_NOISE))
                     back = False
                 minutes += leg
-                minutes += 4.0 + 1.5 * rec.order.quantity
+                minutes += _STOP_FIXED + 1.5 * rec.order.quantity
                 cur = stop
             minutes += self._effective_transit_minutes(cur, hub, speed, noise=self._MAX_TRANSIT_NOISE)
             return minutes + 6.0 + 2.0 * (len(ordered) + self._route_served.get(vid, 0))
@@ -395,7 +398,7 @@ class ReverseLogisticsSimulator:
                 minutes += self._effective_transit_minutes(
                     cur, stop, speed, noise=self._MAX_TRANSIT_NOISE
                 )
-                minutes += 4.0 + 1.5 * rec.order.quantity
+                minutes += _STOP_FIXED + 1.5 * rec.order.quantity
                 cur = stop
             minutes += self._effective_transit_minutes(
                 cur, target_hub, speed, noise=self._MAX_TRANSIT_NOISE
@@ -944,7 +947,7 @@ class ReverseLogisticsSimulator:
         speed = vst.vehicle.speed_kmph
         remaining = (
             self._effective_transit_minutes(cur_loc, stop_loc, speed, noise=self._MAX_TRANSIT_NOISE)
-            + 4.0
+            + _STOP_FIXED
             + 1.5 * rec.order.quantity
             + self._effective_transit_minutes(stop_loc, target_hub_id, speed, noise=self._MAX_TRANSIT_NOISE)
             + 6.0
@@ -1086,7 +1089,7 @@ class ReverseLogisticsSimulator:
                     )
                     vst.busy_until_minute = max(vst.busy_until_minute, self.env.now + leg_min)
                     if joins:
-                        self._route_at[vehicle_id] = (dest_zone, self.env.now + leg_min + 4.0 + 1.5 * rec.order.quantity)
+                        self._route_at[vehicle_id] = (dest_zone, self.env.now + leg_min + _STOP_FIXED + 1.5 * rec.order.quantity)
                     yield self.env.timeout(leg_min)
                     total_km += leg_km
                     cur_loc = dest_zone
@@ -1116,7 +1119,7 @@ class ReverseLogisticsSimulator:
                     )
                 rec.status = OrderStatus.IN_TRANSIT
                 # Dwell / loading time at stop
-                load_min = 4.0 + 1.5 * rec.order.quantity
+                load_min = _STOP_FIXED + 1.5 * rec.order.quantity
                 vst.busy_until_minute = max(vst.busy_until_minute, self.env.now + load_min)
                 if joins:
                     self._route_at[vehicle_id] = (cur_loc, self.env.now + load_min)

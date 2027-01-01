@@ -79,9 +79,10 @@ HOLD_LEAD_MINUTES = 30.0
 MAX_VISIBLE_ORDERS = 1000  # most orders the replay sees at one decision (the simulator's upper limit)
 SHORT_HOP_FLOOR_KM = 1.5  # without lanes the simulator counts any hop between two places as at least this
 ROAD_CIRCUITY = 1.18  # the simulator's default road-over-straight-line factor when no lanes are given
-ENGINE_STOP_MINUTES = 4.0 + 1.5 * 1  # the simulator's fixed loading dwell for a one-parcel stop
+import os as _os
+ENGINE_STOP_MINUTES = float(_os.environ.get('SCRATCH_STOP_FIXED', '4.0')) + 1.5 * 1  # the simulator's fixed loading dwell for a one-parcel stop
 MAX_LEG_GAP_MINUTES = 30.0  # longer gaps between pickups are treated as idle time, not travel
-MIN_SPEED_KMPH, MAX_SPEED_KMPH = 10.0, 60.0  # the simulator floors speed at 10 km/h
+MIN_SPEED_KMPH, MAX_SPEED_KMPH = float(_os.environ.get('SCRATCH_MIN_SPEED', '10.0')), 60.0  # the simulator floors speed at 10 km/h
 EARTH_RADIUS_KM = 6371.0088
 DEFAULT_SEEDS = (101, 202, 303, 404, 505)
 FIDELITY_BAR = 0.80

@@ -11,10 +11,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {variant: base, seeds: "101,202,303,404,505"}
-          - {variant: P90, seeds: "101,202,303,404,505"}
-          - {variant: P90_09, seeds: "101,202,303,404,505"}
-          - {variant: ACC_09, seeds: "101,202,303,404,505"}
+          - {variant: base, stop: "4.0", minspeed: "10.0"}
+          - {variant: D, stop: "5.5", minspeed: "10.0"}
+          - {variant: S, stop: "4.0", minspeed: "3.0"}
+          - {variant: SD, stop: "5.5", minspeed: "3.0"}
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v3
@@ -27,4 +27,7 @@ jobs:
           path: data/raw/lade_p
           key: lade-p-jl-043bdc91ff0c5906ac810e6097407226bc2c51da68bda6f40727f57aaf2737f9
       - name: Run variant
-        run: uv run python scripts/lade_experiments7.py ${{ matrix.variant }} ${{ matrix.seeds }}
+        env:
+          SCRATCH_STOP_FIXED: ${{ matrix.stop }}
+          SCRATCH_MIN_SPEED: ${{ matrix.minspeed }}
+        run: uv run python scripts/lade_experiments8.py ${{ matrix.variant }} 101,202,303,404,505
