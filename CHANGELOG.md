@@ -6,6 +6,7 @@
 - Loop-breaker failure game (`app/game/`): injects one of 19 failure kinds, walks a workaround ladder and stops at `BREAKING_LOOP`. Available from `logisticsbt game`, `/game/*` and three MCP tools. The old Gradio game tab is not included, because Gradio was removed for security.
 
 ### Security
+- Web app build tools: glob 15.0.21, minimatch 11.0.33 and tar 8.2.4 replace the versions flagged by seven moderate npm advisories (the `workbox-build` overrides had pinned the old glob and minimatch). `npm audit` is clean again, with no advisories skipped.
 - orjson is no longer installed. Its four advisories (PYSEC-2026-4403 to 4406) have no fixed release, and it only came in through Gradio, so the Gradio dashboard is removed. pip-audit in CI now checks every locked dependency, extras included, with no ignored advisories, and CI installs exactly the locked versions (`uv sync --locked`).
 
 ### Changed
