@@ -32,13 +32,14 @@ from app.experiments.benchmark import (
 )
 from app.experiments.registry import resolve_git_commit, resolve_git_dirty, resolve_lock_hash
 from app.experiments.scenarios import load_scenarios
-from app.policies.registry import available_policy_ids
+from app.policies.registry import TUNED_SUFFIX, available_policy_ids
 from app.policies.rules.history import HistoryReplayPolicy
 
 DEFAULT_EVAL_SCENARIOS = ("baseline_normal", "peak_surge_breakdown", "storm_tight_sla")
 DEFAULT_EVAL_SEEDS = 10
 # Learned policies need training on the company's data first; that is a pilot step, not a default.
-DEFAULT_EVAL_POLICIES = tuple(p for p in available_policy_ids() if p != "ppo_agent")
+# Tuned variants are opt-in: they change with the tuned store, and committed reports must stay reproducible.
+DEFAULT_EVAL_POLICIES = tuple(p for p in available_policy_ids() if p != "ppo_agent" and not p.endswith(TUNED_SUFFIX))
 # Replay of the company's own dispatch_log; available only when the bundle has one.
 HISTORY_REPLAY = HistoryReplayPolicy.policy_id
 

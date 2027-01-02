@@ -35,7 +35,7 @@ from app.experiments.registry import resolve_git_commit, resolve_git_dirty, reso
 from app.experiments.runner import run_single_episode
 from app.experiments.scenarios import load_scenarios
 from app.policies.base import BasePolicy
-from app.policies.registry import available_policy_ids, build_policy
+from app.policies.registry import TUNED_SUFFIX, available_policy_ids, build_policy
 
 DEFAULT_SCENARIOS = ("baseline_normal", "peak_surge_breakdown", "storm_tight_sla")
 DEFAULT_FIRST_SEED = 1001
@@ -70,7 +70,7 @@ class BenchmarkConfig:
     def default(cls, n_seeds: int = DEFAULT_N_SEEDS, first_seed: int = DEFAULT_FIRST_SEED) -> BenchmarkConfig:
         return cls(
             seeds=tuple(range(first_seed, first_seed + n_seeds)),
-            policies=tuple(available_policy_ids()),
+            policies=tuple(p for p in available_policy_ids() if not p.endswith(TUNED_SUFFIX)),
         )
 
 
