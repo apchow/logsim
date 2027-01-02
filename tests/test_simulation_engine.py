@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from app.domain.entities import Scenario, ScenarioOverlay
 from app.domain.enums import EventType, OverlayType
 from app.policies.rules.fifo_edf import FIFODispatchPolicy
@@ -150,8 +152,10 @@ def test_no_replan_when_conditions_do_not_worsen() -> None:
     assert not [r for r in sim.event_log.records if r.entity_type == "hos_stop_skipped"]
 
 
-def _two_pickups_an_hour_apart(add_stops: bool, max_shift_minutes: float = 540.0):
-    """V1 leaves at minute 0 for Z1 (90 min away); O2 at Z2, next to Z1, is given to V1 at minute 60."""
+def _two_pickups_an_hour_apart(
+    add_stops: bool, max_shift_minutes: float = 540.0, give_o2_at: float = 60.0, heading_back: bool = False
+):
+    """V1 leaves at minute 0 for Z1 (90 min away); O2 at Z2, next to Z1, is given to V1 at `give_o2_at`."""
     from app.config import SimulationSettings
     from app.domain.entities import OrderAssignment, PolicyDecision
     from app.validation.cases import _network, _order, _PinnedRng
@@ -164,7 +168,10 @@ def _two_pickups_an_hour_apart(add_stops: bool, max_shift_minutes: float = 540.0
     )
     scenario = Scenario(scenario_id="add_stops", name="add_stops", horizon_minutes=600.0)
     settings = SimulationSettings(
-        horizon_minutes=600.0, decision_interval_minutes=60.0, add_stops_to_routes_under_way=add_stops
+        horizon_minutes=600.0,
+        decision_interval_minutes=60.0,
+        add_stops_to_routes_under_way=add_stops,
+        add_stops_while_heading_back=heading_back,
     )
     sim = ReverseLogisticsSimulator(ds, scenario, seed=1, sim_settings=settings)
     sim.rng = _PinnedRng()  # type: ignore[assignment]
@@ -174,7 +181,7 @@ def _two_pickups_an_hour_apart(add_stops: bool, max_shift_minutes: float = 540.0
         assignments = [
             OrderAssignment(order_id=o.order_id, vehicle_id="V1", action_type="dispatch")
             for o in ctx.visible_orders
-            if o.order_id == "O1" or sim.env.now >= 60.0
+            if o.order_id == "O1" or sim.env.now >= give_o2_at
         ]
         decision = PolicyDecision(
             timestamp_minute=sim.env.now, epoch_index=epoch, policy_id="scripted", policy_type="rule_based",
@@ -225,11 +232,50 @@ def test_route_under_way_respects_driver_hours() -> None:
     assert routes and round(routes[0].payload["route_minutes"], 6) == 193.5  # O1 alone: 90+5.5+90+8
 
 
+def test_courier_heading_back_turns_round_for_an_added_pickup() -> None:
+    """O2 is given at minute 120, when V1 left Z1 at 95.5 and is 24.5 of its 90 minutes back towards the hub."""
+    sim, refused = _two_pickups_an_hour_apart(add_stops=True, give_o2_at=120.0, heading_back=True)
+    recs = sim.event_log.records
+    disp = {r.order_id: r for r in recs if r.event_type == EventType.SHIPMENT_DISPATCHED}
+    t0 = disp["O1"].timestamp_minute
+    assert disp["O2"].timestamp_minute == 120.0 and disp["O2"].payload["added_to_route_under_way"] is True
+    arrivals = [(r.location_id, round(r.timestamp_minute - t0, 6)) for r in recs
+                if r.event_type == EventType.VEHICLE_ARRIVED and r.resource_id == "V1"]
+    turned = 24.5 / 90.0
+    to_z2 = (1.0 - turned) * 15.0 + turned * 90.0  # from a point between Z1 and the hub
+    at_z2 = 120.0 - t0 + to_z2  # O2 is given at minute 120 exactly, not 120 after the first decision
+    assert [loc for loc, _ in arrivals] == ["Z1", "Z2", "HUB"]
+    assert [m for _, m in arrivals] == pytest.approx([90.0, at_z2, at_z2 + 5.5 + 90.0], abs=1e-4)
+    routes = [r for r in recs if r.event_type == EventType.VEHICLE_AVAILABLE and "route_minutes" in r.payload]
+    assert len(routes) == 1 and refused == 0
+    assert sim.vehicles["V1"].joinable_hub_id is None and not sim._route_back and not sim._route_divert
+
+
+def test_without_turning_round_a_courier_heading_back_finishes_the_trip_first() -> None:
+    sim, refused = _two_pickups_an_hour_apart(add_stops=True, give_o2_at=120.0, heading_back=False)
+    recs = sim.event_log.records
+    disp = {r.order_id: r.timestamp_minute for r in recs if r.event_type == EventType.SHIPMENT_DISPATCHED}
+    assert refused >= 1 and disp["O2"] >= 193.5  # back at 185.5, unloaded by 193.5, then a new route
+    routes = [r for r in recs if r.event_type == EventType.VEHICLE_AVAILABLE and "route_minutes" in r.payload]
+    assert len(routes) == 2
+
+
+def test_turning_round_only_changes_runs_that_ask_for_it() -> None:
+    plain, _ = _two_pickups_an_hour_apart(add_stops=True)
+    switched, _ = _two_pickups_an_hour_apart(add_stops=True, heading_back=True)
+    def key(sim):  # decision ids carry the config hash, which includes the switch once on
+        return [(r.event_type, r.order_id, r.resource_id, r.location_id, round(r.timestamp_minute, 6))
+                for r in sim.event_log.records]
+
+    assert key(plain) == key(switched)  # O2 joins before the trip back, so the switch never acts
+
+
 def test_opt_in_switch_is_left_out_of_the_hash_while_off() -> None:
     from app.config import SimulationSettings, compute_config_hash
 
     off = SimulationSettings()
     assert "add_stops_to_routes_under_way" not in off.hashed()
+    assert "add_stops_while_heading_back" not in off.hashed()
     on = SimulationSettings(add_stops_to_routes_under_way=True)
     assert on.hashed()["add_stops_to_routes_under_way"] is True
     assert compute_config_hash(off.hashed()) != compute_config_hash(on.hashed())

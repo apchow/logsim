@@ -259,6 +259,10 @@ class ReverseLogisticsSimulator:
         self._route_served: dict[str, int] = {}
         # Where the route's current leg and stop end, and when: (location, minute).
         self._route_at: dict[str, tuple[str, float]] = {}
+        # With `add_stops_while_heading_back`: a route on its way back to the hub, as (last stop, minute it
+        # left, minutes the trip back takes), and the event that turns it round when pickups are added.
+        self._route_back: dict[str, tuple[str, float, float]] = {}
+        self._route_divert: dict[str, Any] = {}
         self._step_delta = StepMetricsDelta()
         self._cumulative = StepMetricsDelta()
         self._epoch_index = 0
@@ -362,9 +366,15 @@ class ReverseLogisticsSimulator:
             cur, until = self._route_at.get(vid, (vst.current_location_id, self.env.now))
             ordered = self._optimize_stop_sequence(cur, rest, hub)
             minutes = max(until, self.env.now) - vst.route_started_minute
+            back = vid in self._route_back
             for rec in ordered:
                 stop = rec.order.origin_id if rec.order.origin_id != hub else rec.order.destination_hub_id
-                minutes += self._effective_transit_minutes(cur, stop, speed, noise=self._MAX_TRANSIT_NOISE)
+                leg = self._effective_transit_minutes(cur, stop, speed, noise=self._MAX_TRANSIT_NOISE)
+                if back:
+                    # Somewhere between the last stop and the hub: take the longer of the two legs.
+                    leg = max(leg, self._effective_transit_minutes(hub, stop, speed, noise=self._MAX_TRANSIT_NOISE))
+                    back = False
+                minutes += leg
                 minutes += 4.0 + 1.5 * rec.order.quantity
                 cur = stop
             minutes += self._effective_transit_minutes(cur, hub, speed, noise=self._MAX_TRANSIT_NOISE)
@@ -870,6 +880,9 @@ class ReverseLogisticsSimulator:
                 },
             )
         self._route_added[vehicle_id] = True
+        divert = self._route_divert.get(vehicle_id)
+        if divert is not None and not divert.triggered:
+            divert.succeed()
 
     def _optimize_stop_sequence(
         self,
@@ -1040,75 +1053,118 @@ class ReverseLogisticsSimulator:
             vst.route_load_m3 = sum(self.skus[r.order.sku_id].unit_volume_m3 * r.order.quantity for r in batch)
             vst.route_load_units = sum(r.order.quantity for r in batch)
 
-        while queue:
-            if joins and self._route_added[vehicle_id]:
-                queue[:] = self._optimize_stop_sequence(cur_loc, queue, target_hub_id)
-                self._route_added[vehicle_id] = False
-            rec = queue.pop(0)
-            stop_loc = (
-                rec.order.origin_id
-                if rec.order.origin_id != target_hub_id
-                else rec.order.destination_hub_id
-            )
-            if served and self._conditions_worsened(planned_conditions) and not self._stop_fits_shift(
-                vst, start_time, cur_loc, rec, stop_loc, target_hub_id, len(served) + 1
-            ):
-                self._requeue_skipped_stop(rec, vehicle_id, cur_loc)
-                continue
-            served.append(rec)
-            if joins:
-                self._route_served[vehicle_id] += 1
-            dest_zone = stop_loc
-            leg_km = self._lane_distance(cur_loc, dest_zone)
-            leg_min = self._effective_transit_minutes(cur_loc, dest_zone, veh.speed_kmph)
-            if cur_loc != dest_zone:
-                self.event_log.append(
-                    timestamp_minute=self.env.now,
-                    event_type=EventType.VEHICLE_DEPARTED,
-                    entity_id=vehicle_id,
-                    entity_type="vehicle",
-                    location_id=cur_loc,
-                    order_id=rec.order.order_id,
-                    resource_id=vehicle_id,
-                    payload={"to_location": dest_zone, "distance_km": leg_km},
+        # With `add_stops_while_heading_back` the route stays open on the way back: pickups added then turn
+        # the courier round, and the stops loop runs again from where it turned.
+        heads_back_open = joins and self.settings.add_stops_while_heading_back
+        turned_at: float | None = None
+        back_done = False
+        return_km = return_min = 0.0
+        while True:
+            while queue:
+                if joins and self._route_added[vehicle_id]:
+                    queue[:] = self._optimize_stop_sequence(cur_loc, queue, target_hub_id)
+                    self._route_added[vehicle_id] = False
+                rec = queue.pop(0)
+                stop_loc = (
+                    rec.order.origin_id
+                    if rec.order.origin_id != target_hub_id
+                    else rec.order.destination_hub_id
                 )
-                vst.busy_until_minute = max(vst.busy_until_minute, self.env.now + leg_min)
+                if served and self._conditions_worsened(planned_conditions) and not self._stop_fits_shift(
+                    vst, start_time, cur_loc, rec, stop_loc, target_hub_id, len(served) + 1
+                ):
+                    self._requeue_skipped_stop(rec, vehicle_id, cur_loc)
+                    continue
+                served.append(rec)
                 if joins:
-                    self._route_at[vehicle_id] = (dest_zone, self.env.now + leg_min + 4.0 + 1.5 * rec.order.quantity)
-                yield self.env.timeout(leg_min)
-                total_km += leg_km
-                cur_loc = dest_zone
-                vst.current_location_id = cur_loc
-                self.event_log.append(
-                    timestamp_minute=self.env.now,
-                    event_type=EventType.VEHICLE_ARRIVED,
-                    entity_id=vehicle_id,
-                    entity_type="vehicle",
-                    location_id=cur_loc,
-                    order_id=rec.order.order_id,
-                    resource_id=vehicle_id,
-                    payload={"at_location": cur_loc},
-                )
-            elif joins and rec.order.order_id in self._route_added_ids[vehicle_id]:
-                # A pickup added while the vehicle was already at this place: record the stop as an arrival
-                # so the pickup has a time after its dispatch.
-                self.event_log.append(
-                    timestamp_minute=self.env.now,
-                    event_type=EventType.VEHICLE_ARRIVED,
-                    entity_id=vehicle_id,
-                    entity_type="vehicle",
-                    location_id=cur_loc,
-                    order_id=rec.order.order_id,
-                    resource_id=vehicle_id,
-                    payload={"at_location": cur_loc, "added_stop": True},
-                )
-            rec.status = OrderStatus.IN_TRANSIT
-            # Dwell / loading time at stop
-            load_min = 4.0 + 1.5 * rec.order.quantity
-            vst.busy_until_minute = max(vst.busy_until_minute, self.env.now + load_min)
-            if joins:
-                self._route_at[vehicle_id] = (cur_loc, self.env.now + load_min)
-            yield self.env.timeout(load_min)
+                    self._route_served[vehicle_id] += 1
+                dest_zone = stop_loc
+                leg_km = self._lane_distance(cur_loc, dest_zone)
+                leg_min = self._effective_transit_minutes(cur_loc, dest_zone, veh.speed_kmph)
+                if turned_at is not None:
+                    # Turned round on the way back, a fraction `turned_at` of the trip towards the hub.
+                    leg_km = (1.0 - turned_at) * leg_km + turned_at * self._lane_distance(target_hub_id, dest_zone)
+                    leg_min = (1.0 - turned_at) * leg_min + turned_at * self._effective_transit_minutes(
+                        target_hub_id, dest_zone, veh.speed_kmph
+                    )
+                if cur_loc != dest_zone or turned_at is not None:
+                    turned_at = None
+                    self.event_log.append(
+                        timestamp_minute=self.env.now,
+                        event_type=EventType.VEHICLE_DEPARTED,
+                        entity_id=vehicle_id,
+                        entity_type="vehicle",
+                        location_id=cur_loc,
+                        order_id=rec.order.order_id,
+                        resource_id=vehicle_id,
+                        payload={"to_location": dest_zone, "distance_km": leg_km},
+                    )
+                    vst.busy_until_minute = max(vst.busy_until_minute, self.env.now + leg_min)
+                    if joins:
+                        self._route_at[vehicle_id] = (dest_zone, self.env.now + leg_min + 4.0 + 1.5 * rec.order.quantity)
+                    yield self.env.timeout(leg_min)
+                    total_km += leg_km
+                    cur_loc = dest_zone
+                    vst.current_location_id = cur_loc
+                    self.event_log.append(
+                        timestamp_minute=self.env.now,
+                        event_type=EventType.VEHICLE_ARRIVED,
+                        entity_id=vehicle_id,
+                        entity_type="vehicle",
+                        location_id=cur_loc,
+                        order_id=rec.order.order_id,
+                        resource_id=vehicle_id,
+                        payload={"at_location": cur_loc},
+                    )
+                elif joins and rec.order.order_id in self._route_added_ids[vehicle_id]:
+                    # A pickup added while the vehicle was already at this place: record the stop as an arrival
+                    # so the pickup has a time after its dispatch.
+                    self.event_log.append(
+                        timestamp_minute=self.env.now,
+                        event_type=EventType.VEHICLE_ARRIVED,
+                        entity_id=vehicle_id,
+                        entity_type="vehicle",
+                        location_id=cur_loc,
+                        order_id=rec.order.order_id,
+                        resource_id=vehicle_id,
+                        payload={"at_location": cur_loc, "added_stop": True},
+                    )
+                rec.status = OrderStatus.IN_TRANSIT
+                # Dwell / loading time at stop
+                load_min = 4.0 + 1.5 * rec.order.quantity
+                vst.busy_until_minute = max(vst.busy_until_minute, self.env.now + load_min)
+                if joins:
+                    self._route_at[vehicle_id] = (cur_loc, self.env.now + load_min)
+                yield self.env.timeout(load_min)
+
+            if not heads_back_open:
+                break
+            return_km = self._lane_distance(cur_loc, target_hub_id)
+            return_min = self._effective_transit_minutes(cur_loc, target_hub_id, veh.speed_kmph)
+            self.event_log.append(
+                timestamp_minute=self.env.now,
+                event_type=EventType.VEHICLE_DEPARTED,
+                entity_id=vehicle_id,
+                entity_type="vehicle",
+                location_id=cur_loc,
+                resource_id=vehicle_id,
+                payload={"to_location": target_hub_id, "distance_km": return_km, "batch_size": len(served)},
+            )
+            vst.busy_until_minute = max(vst.busy_until_minute, self.env.now + return_min)
+            left = self.env.now
+            divert = self.env.event()
+            self._route_divert[vehicle_id] = divert
+            self._route_back[vehicle_id] = (cur_loc, left, return_min)
+            self._route_at[vehicle_id] = (cur_loc, left)
+            yield self.env.timeout(return_min) | divert
+            self._route_divert.pop(vehicle_id, None)
+            self._route_back.pop(vehicle_id, None)
+            if divert.triggered and queue:
+                turned_at = min(1.0, (self.env.now - left) / max(return_min, 1e-9))
+                total_km += turned_at * return_km
+                continue
+            back_done = True
+            break
 
         ordered_stops = served
         if joins:
@@ -1116,25 +1172,37 @@ class ReverseLogisticsSimulator:
             vst.joinable_hub_id = None
             vst.route_load_kg = vst.route_load_m3 = 0.0
             vst.route_load_units = 0
-            for d in (self._route_stops, self._route_added, self._route_added_ids, self._route_served, self._route_at):
+            for d in (
+                self._route_stops,
+                self._route_added,
+                self._route_added_ids,
+                self._route_served,
+                self._route_at,
+                self._route_back,
+                self._route_divert,
+            ):
                 d.pop(vehicle_id, None)
 
-        # Return haul to destination return hub
-        return_km = self._lane_distance(cur_loc, target_hub_id)
-        return_min = self._effective_transit_minutes(cur_loc, target_hub_id, veh.speed_kmph)
-        self.event_log.append(
-            timestamp_minute=self.env.now,
-            event_type=EventType.VEHICLE_DEPARTED,
-            entity_id=vehicle_id,
-            entity_type="vehicle",
-            location_id=cur_loc,
-            resource_id=vehicle_id,
-            payload={"to_location": target_hub_id, "distance_km": return_km, "batch_size": len(ordered_stops)},
-        )
-        vst.busy_until_minute = max(vst.busy_until_minute, self.env.now + return_min)
-        yield self.env.timeout(return_min)
-        total_km += return_km
-        vst.current_location_id = target_hub_id
+        if not back_done:
+            # Return haul to destination return hub
+            return_km = self._lane_distance(cur_loc, target_hub_id)
+            return_min = self._effective_transit_minutes(cur_loc, target_hub_id, veh.speed_kmph)
+            self.event_log.append(
+                timestamp_minute=self.env.now,
+                event_type=EventType.VEHICLE_DEPARTED,
+                entity_id=vehicle_id,
+                entity_type="vehicle",
+                location_id=cur_loc,
+                resource_id=vehicle_id,
+                payload={"to_location": target_hub_id, "distance_km": return_km, "batch_size": len(ordered_stops)},
+            )
+            vst.busy_until_minute = max(vst.busy_until_minute, self.env.now + return_min)
+            yield self.env.timeout(return_min)
+            total_km += return_km
+            vst.current_location_id = target_hub_id
+        else:
+            total_km += return_km
+            vst.current_location_id = target_hub_id
         self.event_log.append(
             timestamp_minute=self.env.now,
             event_type=EventType.VEHICLE_ARRIVED,
