@@ -292,6 +292,7 @@
           },
           "scenario_id": {
             "default": "baseline_normal",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$",
             "title": "Scenario Id",
             "type": "string"
           },
@@ -301,6 +302,7 @@
                 "items": {
                   "type": "integer"
                 },
+                "maxItems": 50,
                 "minItems": 1,
                 "type": "array"
               },
@@ -339,6 +341,7 @@
           },
           "scenario_id": {
             "default": "baseline_normal",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$",
             "title": "Scenario Id",
             "type": "string"
           },

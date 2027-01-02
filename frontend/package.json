@@ -51,8 +51,8 @@
   },
   "overrides": {
     "workbox-build": {
-      "glob": "15.0.3",
-      "minimatch": "11.0.13"
+      "glob": "^15.0.14",
+      "minimatch": "^11.0.25"
     },
     "plist": "^5.2.2"
   }

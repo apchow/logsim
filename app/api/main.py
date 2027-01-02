@@ -302,13 +302,13 @@ def game_run(req: GameRunRequest) -> dict[str, Any]:
             spec=req.spec,
             seed=req.seed,
             scenario_id=req.scenario_id,
-            dataset_path=req.dataset_path,
+            dataset_path=_optional_dataset(req.dataset_path),
             ai=req.ai,
         )
     except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+        raise HTTPException(status_code=422, detail=safe_detail(exc)) from exc
     except FileNotFoundError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
+        raise HTTPException(status_code=404, detail=safe_detail(exc)) from exc
 
 
 @app.post("/game/batch")
@@ -319,9 +319,9 @@ def game_batch(req: GameBatchRequest) -> dict[str, Any]:
             presets=req.presets,
             seeds=req.seeds,
             scenario_id=req.scenario_id,
-            dataset_path=req.dataset_path,
+            dataset_path=_optional_dataset(req.dataset_path),
         )
     except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+        raise HTTPException(status_code=422, detail=safe_detail(exc)) from exc
     except FileNotFoundError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
+        raise HTTPException(status_code=404, detail=safe_detail(exc)) from exc

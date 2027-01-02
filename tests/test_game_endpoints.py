@@ -95,9 +95,12 @@ def test_api_game_failures_and_run():
 def test_api_game_run_errors():
     assert client.post("/game/run", json={"preset": "nope"}).status_code == 422
     assert client.post("/game/run", json={"spec": "bogus:X:0"}).status_code == 422
-    assert client.post("/game/run", json={"dataset_path": "does/not/exist"}).status_code == 404
+    assert client.post("/game/run", json={"dataset_path": "does/not/exist"}).status_code == 403
+    assert client.post("/game/run", json={"dataset_path": "data/does_not_exist"}).status_code == 404
     assert client.post("/game/batch", json={"presets": ["nope"]}).status_code == 422
     assert client.post("/game/batch", json={"seeds": []}).status_code == 422
+    assert client.post("/game/batch", json={"seeds": list(range(51))}).status_code == 422
+    assert client.post("/game/batch", json={"dataset_path": "../pyproject.toml"}).status_code == 403
 
 
 def test_api_game_batch():

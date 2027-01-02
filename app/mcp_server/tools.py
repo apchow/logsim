@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import tempfile
 from pathlib import Path
 from typing import Any
@@ -65,7 +66,10 @@ def resolve_dataset_input(
             routing_profile=routing_profile,
         )
 
-    src = Path(dataset_path)
+    raw_path = str(dataset_path)
+    if "\x00" in raw_path:
+        raise ValueError("dataset_path must not contain NUL bytes")
+    src = Path(os.path.realpath(raw_path))
     if not src.exists():
         raise FileNotFoundError(f"Dataset path does not exist: {src}")
 
@@ -505,15 +509,21 @@ def tool_create_scenario(
         overlays=parsed_overlays,
         is_synthetic=True,
     )
-    out_path = Path("configs/scenarios") / f"{scenario_id}.yaml"
-    out_path.parent.mkdir(parents=True, exist_ok=True)
+    scenarios_root = os.path.realpath("configs/scenarios")
+    os.makedirs(scenarios_root, exist_ok=True)
+    out_real = os.path.realpath(os.path.join(scenarios_root, f"{scenario_id}.yaml"))
+    if not out_real.startswith(scenarios_root + os.sep):
+        raise ValueError("scenario_id resolves outside configs/scenarios/")
+    out_path = Path(out_real)
     out_path.write_text(yaml.safe_dump(scn.model_dump(mode="json"), sort_keys=False), encoding="utf-8")
     return {"scenario_id": scn.scenario_id, "version": scn.version, "path": str(out_path)}
 
 
 def tool_validate_dataset(dataset_path: str = "data/synthetic/default") -> dict[str, Any]:
     """Validate reverse-logistics snapshots, SHA-256 manifests, dep directory bundles, or CSV/Parquet files."""
-    target = Path(dataset_path)
+    if "\x00" in str(dataset_path):
+        raise ValueError("dataset_path must not contain NUL bytes")
+    target = Path(os.path.realpath(str(dataset_path)))
     if not target.exists():
         raise FileNotFoundError(f"Dataset path does not exist: {target}")
 

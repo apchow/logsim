@@ -73,9 +73,13 @@ async function call(base: string, path: string, init: RequestInit = {}): Promise
   const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
   try {
     // credentials omitted: the server never gets cookies from this app; no-referrer: it never learns where we were.
+    const target = new URL(path, base.endsWith("/") ? base : `${base}/`);
+    if (target.protocol !== "http:" && target.protocol !== "https:") {
+      throw new ApiError("Server address must start with http:// or https://.", 0);
+    }
     const headers = new Headers(init.headers);
     if (apiKey) headers.set("X-API-Key", apiKey);
-    const res = await fetch(`${base}${path}`, {
+    const res = await fetch(target.toString(), {
       ...init,
       headers,
       signal: ctrl.signal,

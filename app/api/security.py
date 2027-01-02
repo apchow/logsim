@@ -47,7 +47,7 @@ def allowed_roots() -> list[Path]:
     """Directories the API may read datasets from and write outputs to."""
     raw = os.environ.get("LOGSIM_DATA_ROOTS", "")
     names = [p for p in raw.split(os.pathsep) if p.strip()] or list(DEFAULT_DATA_ROOTS)
-    return [Path(n).expanduser().resolve() for n in names]
+    return [Path(os.path.realpath(os.path.expanduser(n))) for n in names]
 
 
 def resolve_within_roots(path: str, field: str) -> str:
@@ -57,7 +57,7 @@ def resolve_within_roots(path: str, field: str) -> str:
     # realpath + prefix check (not Path.resolve) so static analysers see the containment guard.
     resolved = os.path.realpath(path)
     for root in allowed_roots():
-        base = str(root)
+        base = os.path.realpath(str(root))
         if resolved == base or resolved.startswith(base + os.sep):
             return resolved
     raise HTTPException(

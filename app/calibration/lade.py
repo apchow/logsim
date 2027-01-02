@@ -195,6 +195,37 @@ TUNING_LOG: tuple[tuple[str, str], ...] = (
     ),
 )
 
+# Changes measured on the same 5 seeds and not kept, so the page says what was tried. Against the settings
+# above: 95.9 % picked up by the end of the window and 69.0 % inside it (real 99.9 % and 75.4 %).
+TRIED_NOT_KEPT: tuple[tuple[str, str], ...] = (
+    (
+        "A courier already heading back to the hub turns round for a new pickup instead of finishing the trip back",
+        "By the end of the window 96.2 %, inside it 67.5 %, and logged dispatches replayed on time rose from 84.0 % "
+        "to 88.4 %. Parcels go out sooner, but more are collected before their window opens, so the in-window "
+        "figure moves away from the data.",
+    ),
+    (
+        "Parcels accepted long before their window logged earlier, by the hour the window opens: the lead is how "
+        "far before the window the latest tenth of real early pickups came (54 to 123 minutes by hour)",
+        "By the end of the window 93.9 %, inside it 55.9 %. Logging the 09:00 windows at their accept time instead "
+        "gave 97.5 % and 60.7 %, with 48.7 % of those parcels collected early against 23.0 % in the data. The "
+        "morning's late pickups don't come from the single release before 09:00: the 30-minute lead already "
+        "collects about as many early (28.7 %) as the data.",
+    ),
+    (
+        f"Courier speed below the simulator's {MIN_SPEED_KMPH:g} km/h floor, at the fitted 6.1 km/h (the shift "
+        "cap counted again at that speed: 780 minutes)",
+        "By the end of the window 93.3 %, inside it 72.4 %. The morning's pickups spread out like the data's (22.3 % "
+        "of the 09:00 windows collected early against 23.0 %), but more are late (6.8 % against 4.6 %). The "
+        "fitted speed likely includes deliveries the pickup file doesn't record, so the floor is kept.",
+    ),
+    (
+        "Stop time set to the data's 7.0 minutes per pickup at one area of interest instead of the simulator's 5.5",
+        "By the end of the window 91.3 %, inside it 68.0 %; together with the 6.1 km/h speed, 86.9 % and 68.9 %. "
+        "Worse on both figures, so the simulator's stop time is kept.",
+    ),
+)
+
 _TIME_COLUMNS = ("accept_time", "time_window_start", "time_window_end", "pickup_time")
 
 
@@ -933,6 +964,7 @@ def run_calibration(raw_file: Path, work_dir: Path, seeds: tuple[int, ...] = DEF
         "comparison": compare(actual, sim),
         "assumptions": list(ASSUMPTIONS),
         "tuning_log": [{"change": c, "reason": r} for c, r in TUNING_LOG],
+        "tried_not_kept": [{"change": c, "result": r} for c, r in TRIED_NOT_KEPT],
     }
 
 
@@ -1110,6 +1142,12 @@ def render_page(res: dict[str, Any]) -> str:
     ]
     for i, t in enumerate(res["tuning_log"], start=1):
         lines.append(f"{i}. {t['change']}. {t['reason']}")
+    if res.get("tried_not_kept"):
+        lines += ["", "## Tried and not kept", "",
+                  "Changes measured on the same seeds that fitted the data worse on one figure or both, so they "
+                  "are not in the settings above.", ""]
+        for i, t in enumerate(res["tried_not_kept"], start=1):
+            lines.append(f"{i}. {t['change']}. {t['result']}")
     lines += ["", "## Assumptions", ""]
     lines += [f"- {a}" for a in res["assumptions"]]
     lines += [

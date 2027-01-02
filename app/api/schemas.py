@@ -108,13 +108,13 @@ class GameRunRequest(BaseModel):
     preset: str = "address_fail"
     spec: str | None = Field(default=None, description="kind:entity:minute[:severity]; overrides preset")
     seed: int = 42
-    scenario_id: str = "baseline_normal"
+    scenario_id: str = Field(default="baseline_normal", pattern=SAFE_ID_PATTERN)
     dataset_path: str | None = None
     ai: bool = False
 
 
 class GameBatchRequest(BaseModel):
     presets: list[str] | None = None
-    seeds: list[int] | None = Field(default=None, min_length=1)
-    scenario_id: str = "baseline_normal"
+    seeds: list[int] | None = Field(default=None, min_length=1, max_length=MAX_SEEDS)
+    scenario_id: str = Field(default="baseline_normal", pattern=SAFE_ID_PATTERN)
     dataset_path: str | None = None
