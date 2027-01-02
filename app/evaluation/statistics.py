@@ -112,7 +112,16 @@ def _holm_bonferroni(p_values: list[float]) -> list[float]:
 def compare_policies_paired(
     results_df: pd.DataFrame,
     baseline_policy_id: str = "current_replay",
-    metrics: tuple[str, ...] = ("total_cost", "on_time_delivery_rate", "resource_utilization", "empty_miles_km"),
+    # Net cost (after recovery credit) is the primary objective: `total_cost` excludes
+    # recovered value, so it systematically favours doing nothing (see app.evaluation.leaderboard.PRIMARY_OBJECTIVE).
+    metrics: tuple[str, ...] = (
+        "net_cost_after_recovery",
+        "total_cost",
+        "on_time_delivery_rate",
+        "fill_rate",
+        "resource_utilization",
+        "empty_miles_km",
+    ),
     practical_threshold_pct: float = 3.0,
     bootstrap_seed: int = 2026,
 ) -> pd.DataFrame:

@@ -21,6 +21,9 @@ class SimulationSettings(BaseModel):
     max_vehicles_in_obs: int = Field(default=6, ge=1, le=30)
     overflow_carrier_cost_per_order: float = Field(default=42.0, ge=0)
     overflow_carrier_transit_minutes: float = Field(default=240.0, ge=0)
+    # Max overflow-carrier (3PL) pickups per simulated day; None = unlimited (legacy behaviour).
+    # Real carriers have finite capacity, so set this when evaluating or tuning policies.
+    overflow_carrier_max_per_day: int | None = Field(default=None, ge=0)
     late_penalty_per_hour: float = Field(default=8.0, ge=0)
     unserved_penalty_per_order: float = Field(default=55.0, ge=0)
     violation_penalty_per_attempt: float = Field(default=35.0, ge=0)
@@ -45,6 +48,8 @@ class SimulationSettings(BaseModel):
         for key in _OPT_IN_SWITCHES:
             if not data.get(key):
                 data.pop(key, None)
+        if data.get("overflow_carrier_max_per_day") is None:  # unset: keep the earlier config hash; 0 is a real cap
+            data.pop("overflow_carrier_max_per_day", None)
         return data
 
 

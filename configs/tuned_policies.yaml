@@ -1,0 +1,73 @@
+policies:
+  fifo_edf:
+    base_policy_id: fifo_edf
+    params:
+      overflow_slack_minutes: 467.56
+    generation: 1
+    default_test_net_cost: -15823.23
+    tuned_test_net_cost: -18094.78
+    test_gain: 2271.55
+    test_seeds:
+    - 101
+    - 202
+    - 303
+    - 404
+    - 505
+    rounds_run: 4
+    accepted_rounds: 2
+    updated_at: '2026-12-04T08:58:58+00:00'
+    assumptions:
+      overflow_carrier_max_per_day: 15
+      scenarios:
+      - baseline_normal
+      - peak_surge_breakdown
+      - storm_tight_sla
+  greedy_cost:
+    base_policy_id: greedy_cost
+    params:
+      overflow_slack_minutes: 927.343
+      defer_slack_minutes: 666.785
+      defer_cost_threshold: 58.585
+      fixed_dispatch_penalty: 110.579
+    generation: 1
+    default_test_net_cost: -13548.52
+    tuned_test_net_cost: -19065.76
+    test_gain: 5517.23
+    test_seeds:
+    - 101
+    - 202
+    - 303
+    - 404
+    - 505
+    rounds_run: 4
+    accepted_rounds: 1
+    updated_at: '2026-12-04T08:57:48+00:00'
+    assumptions:
+      overflow_carrier_max_per_day: 15
+      scenarios:
+      - baseline_normal
+      - peak_surge_breakdown
+      - storm_tight_sla
+  nearest_resource:
+    base_policy_id: nearest_resource
+    params:
+      overflow_slack_minutes: 740.798
+    generation: 1
+    default_test_net_cost: -8863.32
+    tuned_test_net_cost: -18745.4
+    test_gain: 9882.07
+    test_seeds:
+    - 101
+    - 202
+    - 303
+    - 404
+    - 505
+    rounds_run: 4
+    accepted_rounds: 1
+    updated_at: '2026-12-04T09:00:12+00:00'
+    assumptions:
+      overflow_carrier_max_per_day: 15
+      scenarios:
+      - baseline_normal
+      - peak_surge_breakdown
+      - storm_tight_sla
