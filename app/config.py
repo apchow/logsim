@@ -48,6 +48,8 @@ class SimulationSettings(BaseModel):
         for key in _OPT_IN_SWITCHES:
             if not data.get(key):
                 data.pop(key, None)
+        if data.get("overflow_carrier_max_per_day") is None:  # unset: keep the earlier config hash; 0 is a real cap
+            data.pop("overflow_carrier_max_per_day", None)
         return data
 
 
