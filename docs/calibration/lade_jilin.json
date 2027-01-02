@@ -359,6 +359,24 @@
     "sha256": "043bdc91ff0c5906ac810e6097407226bc2c51da68bda6f40727f57aaf2737f9",
     "size_bytes": 20772658
   },
+  "tried_not_kept": [
+    {
+      "change": "A courier already heading back to the hub turns round for a new pickup instead of finishing the trip back",
+      "result": "By the end of the window 96.2 %, inside it 67.5 %, and logged dispatches replayed on time rose from 84.0 % to 88.4 %. Parcels go out sooner, but more are collected before their window opens, so the in-window figure moves away from the data."
+    },
+    {
+      "change": "Parcels accepted long before their window logged earlier, by the hour the window opens: the lead is how far before the window the latest tenth of real early pickups came (54 to 123 minutes by hour)",
+      "result": "By the end of the window 93.9 %, inside it 55.9 %. Logging the 09:00 windows at their accept time instead gave 97.5 % and 60.7 %, with 48.7 % of those parcels collected early against 23.0 % in the data. The morning's late pickups don't come from the single release before 09:00: the 30-minute lead already collects about as many early (28.7 %) as the data."
+    },
+    {
+      "change": "Courier speed below the simulator's 10 km/h floor, at the fitted 6.1 km/h (the shift cap counted again at that speed: 780 minutes)",
+      "result": "By the end of the window 93.3 %, inside it 72.4 %. The morning's pickups spread out like the data's (22.3 % of the 09:00 windows collected early against 23.0 %), but more are late (6.8 % against 4.6 %). The fitted speed likely includes deliveries the pickup file doesn't record, so the floor is kept."
+    },
+    {
+      "change": "Stop time set to the data's 7.0 minutes per pickup at one area of interest instead of the simulator's 5.5",
+      "result": "By the end of the window 91.3 %, inside it 68.0 %; together with the 6.1 km/h speed, 86.9 % and 68.9 %. Worse on both figures, so the simulator's stop time is kept."
+    }
+  ],
   "tuning_log": [
     {
       "change": "Courier speed set to the speed fitted from the data, for every vehicle",
