@@ -32,6 +32,7 @@ from app.experiments.registry import (
 from app.policies.base import BasePolicy
 from app.policies.registry import build_policy
 from app.routing.adapters import RouteMatrix
+from app.safe_ids import check_safe_id
 from app.simulation.env import ReverseLogisticsEnv
 
 
@@ -99,7 +100,7 @@ def run_single_episode(
     finished_at = datetime.now(UTC)
     cfg_hash = compute_config_hash(
         {
-            "simulation": settings.simulation.model_dump(mode="json"),
+            "simulation": settings.simulation.hashed(),
             "scenario": scenario.model_dump(mode="json"),
             "policy_id": policy.policy_id,
             "policy_version": policy.policy_version,
@@ -132,6 +133,7 @@ def run_single_episode(
         artifact_paths={
             "events_parquet": str(events_path),
             "routing_provider": env.simulator.routing_provider,
+            "routing_source": env.simulator.routing_source,
             "route_matrix_sha256": env.simulator.route_matrix_sha256,
         },
     )
@@ -216,6 +218,7 @@ def run_backtest_suite(
     leaderboard_df = build_leaderboard(results_df, comparison_df, baseline_policy_id=baseline_policy_id)
     overall_df = build_overall_leaderboard(leaderboard_df)
 
+    check_safe_id(experiment_name, "experiment_name")
     res_dir = settings.artifacts_dir / "results" / experiment_name
     rep_dir = settings.artifacts_dir / "reports" / experiment_name
     csv_path = export_results_csv(results_df, res_dir / "kpi_results.csv")

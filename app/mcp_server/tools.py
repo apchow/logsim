@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import tempfile
 from pathlib import Path
 from typing import Any
@@ -36,6 +37,7 @@ from app.experiments.scenarios import load_scenarios
 from app.policies.optimizers.ortools_dispatcher import ORToolsDispatchPolicy
 from app.policies.registry import build_policy
 from app.routing.adapters import GeoPoint, get_route_matrix
+from app.safe_ids import check_safe_id
 from app.simulation.engine import DecisionContext, HubCausalView, VehicleCausalView
 
 
@@ -64,7 +66,10 @@ def resolve_dataset_input(
             routing_profile=routing_profile,
         )
 
-    src = Path(dataset_path)
+    raw_path = str(dataset_path)
+    if "\x00" in raw_path:
+        raise ValueError("dataset_path must not contain NUL bytes")
+    src = Path(os.path.realpath(raw_path))
     if not src.exists():
         raise FileNotFoundError(f"Dataset path does not exist: {src}")
 
@@ -483,6 +488,7 @@ def tool_create_scenario(
     version: str = "1.0.0",
 ) -> dict[str, Any]:
     """Create and persist a validated, versioned scenario YAML under configs/scenarios/."""
+    check_safe_id(scenario_id, "scenario_id")
     parsed_overlays = [
         ScenarioOverlay(
             overlay_type=OverlayType(str(ov["overlay_type"])),
@@ -503,15 +509,21 @@ def tool_create_scenario(
         overlays=parsed_overlays,
         is_synthetic=True,
     )
-    out_path = Path("configs/scenarios") / f"{scenario_id}.yaml"
-    out_path.parent.mkdir(parents=True, exist_ok=True)
+    scenarios_root = os.path.realpath("configs/scenarios")
+    os.makedirs(scenarios_root, exist_ok=True)
+    out_real = os.path.realpath(os.path.join(scenarios_root, f"{scenario_id}.yaml"))
+    if not out_real.startswith(scenarios_root + os.sep):
+        raise ValueError("scenario_id resolves outside configs/scenarios/")
+    out_path = Path(out_real)
     out_path.write_text(yaml.safe_dump(scn.model_dump(mode="json"), sort_keys=False), encoding="utf-8")
     return {"scenario_id": scn.scenario_id, "version": scn.version, "path": str(out_path)}
 
 
 def tool_validate_dataset(dataset_path: str = "data/synthetic/default") -> dict[str, Any]:
     """Validate reverse-logistics snapshots, SHA-256 manifests, dep directory bundles, or CSV/Parquet files."""
-    target = Path(dataset_path)
+    if "\x00" in str(dataset_path):
+        raise ValueError("dataset_path must not contain NUL bytes")
+    target = Path(os.path.realpath(str(dataset_path)))
     if not target.exists():
         raise FileNotFoundError(f"Dataset path does not exist: {target}")
 
@@ -550,3 +562,68 @@ def tool_validate_dataset(dataset_path: str = "data/synthetic/default") -> dict[
     ds = load_dataset_snapshot(target)
     report = validate_network_dataset(ds)
     return {"kind": "network_dataset", **report.model_dump(mode="json")}
+
+
+def tool_list_game_failures() -> dict[str, Any]:
+    """List game failure kinds (with terminal flag), workaround kinds, the default ladder and presets."""
+    from app.game import (
+        DEFAULT_WORKAROUND_LADDER,
+        PRESETS,
+        TERMINAL_FAILURE_KINDS,
+        WORKAROUND_KINDS,
+        FailureKind,
+    )
+
+    return {
+        "failure_kinds": [
+            {"kind": k.value, "terminal": k in TERMINAL_FAILURE_KINDS} for k in FailureKind
+        ],
+        "workaround_kinds": [w.value for w in WORKAROUND_KINDS],
+        "default_ladder": [w.value for w in DEFAULT_WORKAROUND_LADDER],
+        "presets": list(PRESETS),
+    }
+
+
+def tool_run_game(
+    preset: str = "address_fail",
+    spec: str | None = None,
+    seed: int = 42,
+    scenario_id: str = "baseline_normal",
+    dataset_path: str | None = None,
+    ai: bool = False,
+) -> dict[str, Any]:
+    """Inject failures, walk the workaround ladder, and report CLEARED or BREAKING_LOOP.
+
+    `spec` (`kind:entity:minute[:severity]`) overrides `preset`. With `ai=True`, a breaking loop
+    also returns reasoner suggestions (deterministic fallback when no API key is configured).
+    """
+    from dataclasses import asdict
+
+    from app.game import loop_payload, resolve_specs, run_game, suggest_from_loop
+
+    label, specs = resolve_specs(preset, spec)
+    ds = resolve_dataset_input(dataset_path, seed=seed)
+    report = run_game(ds, specs, seed=seed, scenario_id=scenario_id)
+    out: dict[str, Any] = {"label": label, "report": asdict(report)}
+    if ai and report.status == "BREAKING_LOOP":
+        out["suggestion"] = suggest_from_loop(loop_payload(report))
+    return out
+
+
+def tool_run_game_batch(
+    presets: list[str] | None = None,
+    seeds: list[int] | None = None,
+    scenario_id: str = "baseline_normal",
+    dataset_path: str | None = None,
+) -> dict[str, Any]:
+    """Run each preset across seeds and summarize breaking loops and resolution rate per failure kind."""
+    from app.game import run_seeds, specs_from_preset, summarize
+
+    names = presets or ["vehicle_breakdown", "warehouse_capacity_reduction", "port_customs_delay", "address_fail"]
+    seed_list = seeds or [42, 101, 202]
+    specs_by_name = {n: specs_from_preset(n) for n in names}  # validate every name before running
+    ds = resolve_dataset_input(dataset_path, seed=seed_list[0])
+    reports = []
+    for specs in specs_by_name.values():
+        reports.extend(run_seeds(ds, specs, seeds=seed_list, scenario_id=scenario_id))
+    return {"presets": names, "seeds": seed_list, "summary": summarize(reports)}

@@ -1,4 +1,6 @@
-"""Streamlit MVP dashboard for policy comparison, scenario comparison, and run drill-down."""
+"""Streamlit dashboard: policy and scenario comparison, run drill-down, exports, AI analyst and API check.
+
+Run with `uv run streamlit run app/dashboard/main.py` (http://localhost:8501)."""
 
 from __future__ import annotations
 
@@ -6,6 +8,11 @@ import plotly.express as px
 import streamlit as st
 
 from app.config import load_app_settings
+from app.dashboard.insights import (
+    ROUTING_PROVIDERS,
+    ask_ai_analyst,
+    check_api_health_and_route_matrix,
+)
 from app.data.synthetic import generate_synthetic_dataset
 from app.domain.entities import KPIResult
 from app.evaluation.attribution import compute_cost_and_bottleneck_attribution
@@ -22,7 +29,7 @@ from app.experiments.scenarios import load_scenarios
 from app.policies.registry import available_policy_ids
 
 st.set_page_config(
-    page_title="Logistics Backtester — Reverse Logistics MVP",
+    page_title="Logistics Backtester — Reverse Logistics Operations",
     layout="wide",
 )
 
@@ -81,8 +88,14 @@ base_choice = st.selectbox(
 summary_df = summarize_across_seeds(exp_df)
 comp_df = compare_policies_paired(exp_df, baseline_policy_id=base_choice)
 
-tab1, tab2, tab3, tab4 = st.tabs(
-    ["Policy Comparison", "Scenario Breakdown", "Run Drill-Down & Events", "Exports & Reports"]
+tab1, tab2, tab3, tab4, tab5 = st.tabs(
+    [
+        "Policy Comparison",
+        "Scenario Breakdown",
+        "Run Drill-Down & Events",
+        "Exports & Reports",
+        "AI Analyst & API Health",
+    ]
 )
 
 with tab1:
@@ -155,3 +168,20 @@ with tab4:
     col_b.download_button("Download Parquet", pq_p.read_bytes(), file_name=f"{chosen_exp}.parquet")
     col_c.download_button("Download HTML Report", html_p.read_bytes(), file_name=f"{chosen_exp}.html")
     col_d.download_button("Download PDF Report", pdf_p.read_bytes(), file_name=f"{chosen_exp}.pdf")
+
+with tab5:
+    st.subheader("Analyze Results with Gemini API")
+    st.caption(
+        "Asks the local API's `/analyze` first, then Gemini directly (needs `GEMINI_API_KEY`), and falls back "
+        "to a deterministic KPI summary when offline. Each step is capped at about 9 seconds."
+    )
+    question = st.text_area("Question (optional)", value="", max_chars=1000)
+    if st.button("Analyze Results with Gemini API", type="primary"):
+        with st.spinner("Analyzing..."):
+            st.markdown(ask_ai_analyst(chosen_exp, base_choice, question, exp_df))
+
+    st.subheader("API Health & Route Matrix")
+    provider = st.selectbox("Routing provider", options=ROUTING_PROVIDERS, index=0)
+    if st.button("Check API Health & Route Matrix"):
+        with st.spinner("Checking..."):
+            st.json(check_api_health_and_route_matrix(provider))

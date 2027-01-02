@@ -126,6 +126,17 @@ def normalize_orders_frame(df: pl.DataFrame | pd.DataFrame) -> pl.DataFrame:
     return pl_df.sort(["created_minute", "order_id"])
 
 
+def dataset_content_sha256(dataset: NetworkDataset) -> str:
+    """SHA-256 over the full canonical dataset content, excluding the volatile `generated_at`.
+
+    Unlike `snapshot_id` (which hashes only seed, counts and the first order), this changes if
+    ANY order, lane, SKU, vehicle, etc. changes, so it is what reproducibility checks compare.
+    """
+    payload = dataset.model_dump(mode="json", exclude={"generated_at"})
+    canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str)
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
 def save_dataset_snapshot(dataset: NetworkDataset, output_dir: str | Path) -> Path:
     """Persist normalized NetworkDataset bundle (JSON metadata + Parquet orders/lanes/SKUs)."""
     out = Path(output_dir)

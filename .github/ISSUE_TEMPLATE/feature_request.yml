@@ -1,0 +1,13 @@
+name: Feature request
+description: A new policy, scenario, data adapter or interface
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What do you need to test or decide, and what is missing?
+    validations: {required: true}
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed change (optional)

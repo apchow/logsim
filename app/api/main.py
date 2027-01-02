@@ -2,20 +2,32 @@
 
 from __future__ import annotations
 
+import os
 from typing import Annotated, Any
 
-from fastapi import Body, FastAPI, HTTPException
+from fastapi import Body, Depends, FastAPI, HTTPException, Query
+from fastapi.middleware.cors import CORSMiddleware
 
+from app import __version__
+from app.api.pilot import router as pilot_router
 from app.api.schemas import (
     AnalyzeRequest,
     BacktestRequest,
     BacktestResponse,
+    GameBatchRequest,
+    GameRunRequest,
     OptimizeRoutesRequest,
     RouteMatrixRequest,
     ScenarioCreateRequest,
     SimulateRequest,
     SyntheticDatasetRequest,
     ValidateDatasetRequest,
+)
+from app.api.security import (
+    MAX_LIST_LIMIT,
+    require_api_key,
+    resolve_within_roots,
+    safe_detail,
 )
 from app.config import load_app_settings
 from app.data.normalization import save_dataset_snapshot
@@ -29,9 +41,12 @@ from app.mcp_server.tools import (
     tool_create_scenario,
     tool_explain_decision,
     tool_get_route_matrix,
+    tool_list_game_failures,
     tool_optimize_routes,
     tool_query_events,
     tool_run_backtest,
+    tool_run_game,
+    tool_run_game_batch,
     tool_simulate_once,
     tool_validate_dataset,
 )
@@ -39,9 +54,31 @@ from app.policies.registry import available_policy_ids
 
 app = FastAPI(
     title="Logistics Backtester API",
-    version="0.1.0",
+    version=__version__,
     description="Discrete-event backtesting API for reverse-logistics AI, OR-Tools, and rule policies.",
+    dependencies=[Depends(require_api_key)],
 )
+
+# Browsers may only call this API cross-origin from origins you list (comma-separated), e.g. the web app's
+# own domain. Unset means no CORS headers at all, so other sites can't read responses.
+_cors = [o.strip() for o in os.environ.get("LOGSIM_CORS_ORIGINS", "").split(",") if o.strip()]
+if _cors:
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=_cors,
+        allow_methods=["GET", "POST"],
+        allow_headers=["Content-Type", "X-API-Key"],
+        allow_credentials=False,
+        max_age=600,
+    )
+
+app.include_router(pilot_router)
+
+
+def _optional_dataset(path: str | None) -> str | None:
+    if path is None or path.strip() == "":
+        return None
+    return resolve_within_roots(path, "dataset_path")
 
 
 @app.get("/health")
@@ -76,12 +113,13 @@ def create_scenario(req: ScenarioCreateRequest) -> dict[str, Any]:
             version=req.version,
         )
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        raise HTTPException(status_code=400, detail=safe_detail(exc)) from exc
 
 
 @app.post("/datasets/synthetic")
 def create_synthetic_dataset(req: SyntheticDatasetRequest) -> dict[str, Any]:
     """Generate, validate, and save a synthetic reverse-logistics snapshot."""
+    output_dir = resolve_within_roots(req.output_dir, "output_dir")
     ds = generate_synthetic_dataset(
         seed=req.seed,
         horizon_minutes=req.horizon_minutes,
@@ -90,7 +128,7 @@ def create_synthetic_dataset(req: SyntheticDatasetRequest) -> dict[str, Any]:
         routing_provider=req.routing_provider,
     )
     report = validate_dataset(ds)
-    out = save_dataset_snapshot(ds, req.output_dir)
+    out = save_dataset_snapshot(ds, output_dir)
     return {
         "dataset_id": ds.dataset_id,
         "snapshot_id": ds.snapshot_id,
@@ -107,12 +145,13 @@ def validate_dataset_endpoint(
 ) -> dict[str, Any]:
     """Validate a dataset snapshot, SHA-256 manifest, dep directory bundle, or CSV/Parquet file."""
     target = dataset_path or (req.dataset_path if req is not None else "data/synthetic/default")
+    target = resolve_within_roots(target, "dataset_path")
     try:
         return tool_validate_dataset(target)
     except FileNotFoundError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
+        raise HTTPException(status_code=404, detail="Dataset path does not exist") from exc
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        raise HTTPException(status_code=400, detail=safe_detail(exc)) from exc
 
 
 @app.post("/simulate")
@@ -123,14 +162,14 @@ def simulate_once(req: SimulateRequest) -> dict[str, Any]:
             scenario_id=req.scenario_id,
             policy_id=req.policy_id,
             seed=req.seed,
-            dataset_path=req.dataset_path,
+            dataset_path=_optional_dataset(req.dataset_path),
             experiment_name=req.experiment_name,
             routing_provider=req.routing_provider,
         )
     except KeyError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
+        raise HTTPException(status_code=404, detail=safe_detail(exc)) from exc
     except (ValueError, FileNotFoundError) as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        raise HTTPException(status_code=400, detail=safe_detail(exc)) from exc
 
 
 @app.post("/backtest", response_model=BacktestResponse)
@@ -143,13 +182,13 @@ def run_backtest(req: BacktestRequest) -> BacktestResponse:
             seeds=req.seeds,
             experiment_name=req.experiment_name,
             baseline_policy_id=req.baseline_policy_id,
-            dataset_path=req.dataset_path,
+            dataset_path=_optional_dataset(req.dataset_path),
             routing_provider=req.routing_provider,
         )
     except KeyError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
+        raise HTTPException(status_code=404, detail=safe_detail(exc)) from exc
     except (ValueError, FileNotFoundError) as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        raise HTTPException(status_code=400, detail=safe_detail(exc)) from exc
 
     return BacktestResponse(
         experiment_name=out["experiment_name"],
@@ -164,7 +203,10 @@ def run_backtest(req: BacktestRequest) -> BacktestResponse:
 
 
 @app.get("/runs")
-def get_runs(experiment_name: str | None = None, limit: int = 100) -> list[dict[str, Any]]:
+def get_runs(
+    experiment_name: str | None = None,
+    limit: Annotated[int, Query(ge=1, le=MAX_LIST_LIMIT)] = 100,
+) -> list[dict[str, Any]]:
     """List recorded runs from the DuckDB experiment registry."""
     settings = load_app_settings()
     registry = ExperimentRegistry(settings.duckdb_path)
@@ -172,7 +214,9 @@ def get_runs(experiment_name: str | None = None, limit: int = 100) -> list[dict[
 
 
 @app.get("/runs/{run_id}/events")
-def get_run_events(run_id: str, limit: int = 300) -> list[dict[str, Any]]:
+def get_run_events(
+    run_id: str, limit: Annotated[int, Query(ge=1, le=MAX_LIST_LIMIT)] = 300
+) -> list[dict[str, Any]]:
     """Fetch immutable time-ordered event stream for a specific run."""
     res = tool_query_events(run_id=run_id, limit=limit)
     return list(res["events"])
@@ -184,7 +228,7 @@ def explain_run_decision(run_id: str, decision_id: str | None = None) -> dict[st
     try:
         return tool_explain_decision(run_id=run_id, decision_id=decision_id)
     except KeyError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
+        raise HTTPException(status_code=404, detail=safe_detail(exc)) from exc
 
 
 @app.get("/experiments/{experiment_name}/compare")
@@ -241,3 +285,43 @@ def compute_route_matrix(req: RouteMatrixRequest) -> dict[str, Any]:
         provider=req.provider,
         departure_minute=req.departure_minute,
     )
+
+
+@app.get("/game/failures")
+def game_failures() -> dict[str, Any]:
+    """Failure kinds, workaround ladder, and presets for the loop-breaker game."""
+    return tool_list_game_failures()
+
+
+@app.post("/game/run")
+def game_run(req: GameRunRequest) -> dict[str, Any]:
+    """Run one loop-breaker game; returns the full report and optional AI suggestions."""
+    try:
+        return tool_run_game(
+            preset=req.preset,
+            spec=req.spec,
+            seed=req.seed,
+            scenario_id=req.scenario_id,
+            dataset_path=_optional_dataset(req.dataset_path),
+            ai=req.ai,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=safe_detail(exc)) from exc
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=safe_detail(exc)) from exc
+
+
+@app.post("/game/batch")
+def game_batch(req: GameBatchRequest) -> dict[str, Any]:
+    """Run presets across seeds and summarize resolution rate per failure kind."""
+    try:
+        return tool_run_game_batch(
+            presets=req.presets,
+            seeds=req.seeds,
+            scenario_id=req.scenario_id,
+            dataset_path=_optional_dataset(req.dataset_path),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=safe_detail(exc)) from exc
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=safe_detail(exc)) from exc

@@ -1,0 +1,28 @@
+name: cla
+
+# Dual licensing (AGPL + commercial) needs every outside contribution covered by CLA.md.
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+permissions:
+  contents: read
+
+jobs:
+  cla-accepted:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require the ticked CLA line in the PR description
+        env:
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+          OWNER: ${{ github.repository_owner }}
+          BODY: ${{ github.event.pull_request.body }}
+        run: |
+          if [ "$AUTHOR" = "$OWNER" ]; then
+            echo "PR by the copyright holder; no CLA needed."; exit 0
+          fi
+          if printf '%s' "$BODY" | grep -Eqi '^\s*-\s*\[x\]\s*I have read and agree to the logsim Contributor License Agreement'; then
+            echo "CLA accepted by $AUTHOR."; exit 0
+          fi
+          echo "::error::Please tick the CLA line in the PR description (see CLA.md). Dual licensing needs it."
+          exit 1

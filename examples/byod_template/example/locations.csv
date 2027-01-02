@@ -1,0 +1,11 @@
+location_id,name,location_type,x_km,y_km,dock_count,inspection_bays,robot_units,storage_capacity_units,calendar_id
+HUB-NORTH,North Return & Triage Hub,return_hub,0.0,8.0,3,4,2,1200,cal_hub_shift
+HUB-SOUTH,South Return & Triage Hub,return_hub,4.0,-10.0,3,3,2,1000,cal_hub_shift
+ZONE-NW,Northwest Residential Zone,customer_zone,-18.0,19.0,0,0,0,0,cal_standard
+ZONE-NE,Northeast Tech Corridor,customer_zone,16.0,21.0,0,0,0,0,cal_standard
+ZONE-CORE,Downtown Dropoff Locker Cluster,dropoff_point,-2.0,1.0,0,0,0,0,cal_standard
+ZONE-EAST,East Retail Parcel Shop,dropoff_point,22.0,2.0,0,0,0,0,cal_standard
+ZONE-WEST,West Suburban Zone,customer_zone,-21.0,-6.0,0,0,0,0,cal_standard
+ZONE-SW,Southwest Border Zone,customer_zone,-14.0,-22.0,0,0,0,0,cal_standard
+ZONE-SE,Southeast Industrial Park,dropoff_point,19.0,-18.0,0,0,0,0,cal_standard
+REFURB-CTR,Central Refurbishment Center,refurb_center,2.0,0.0,4,0,0,2500,cal_standard

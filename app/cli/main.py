@@ -15,7 +15,11 @@ from rich.table import Table
 
 from app.config import RLSettings, load_app_settings
 from app.data.ingestion import ingest_orders_file, read_tabular_rows_strict, verify_snapshot
-from app.data.normalization import load_dataset_snapshot, save_dataset_snapshot
+from app.data.normalization import (
+    dataset_content_sha256,
+    load_dataset_snapshot,
+    save_dataset_snapshot,
+)
 from app.data.synthetic import generate_synthetic_dataset
 from app.data.validation import validate_dataset, validate_raw_order_rows
 from app.domain.entities import NetworkDataset
@@ -125,6 +129,58 @@ def validate(
     report = validate_dataset(ds)
     console.print_json(report.model_dump_json())
     if not report.valid:
+        raise typer.Exit(code=1)
+
+
+EXPECTED_HASHES_PATH = Path("data/expected_hashes.json")
+
+
+def _data_key(seed: int, orders_per_day: int, horizon_minutes: float) -> str:
+    return f"synthetic_reverse_v1|seed={seed}|orders_per_day={orders_per_day}|horizon={horizon_minutes:g}"
+
+
+@app.command(name="verify-data")
+def verify_data(
+    seed: Annotated[int, typer.Option("--seed", min=0)] = 42,
+    orders_per_day: Annotated[int, typer.Option("--orders-per-day", min=10)] = 110,
+    horizon_minutes: Annotated[float, typer.Option("--horizon-minutes")] = 4320.0,
+    dataset: Annotated[
+        Path | None, typer.Option("--dataset", "-d", help="Also check this on-disk snapshot matches")
+    ] = None,
+    expected: Annotated[Path, typer.Option("--expected", help="Committed hash file")] = EXPECTED_HASHES_PATH,
+    update: Annotated[bool, typer.Option("--update", help="Record the regenerated hash (maintainers only)")] = False,
+) -> None:
+    """Regenerate the synthetic dataset from its seed and confirm it matches the committed SHA-256."""
+    ds = generate_synthetic_dataset(seed=seed, orders_per_day=orders_per_day, horizon_minutes=horizon_minutes)
+    digest = dataset_content_sha256(ds)
+    key = _data_key(seed, orders_per_day, horizon_minutes)
+    table: dict[str, str] = json.loads(expected.read_text("utf-8")) if expected.exists() else {}
+
+    if update:
+        table[key] = digest
+        expected.parent.mkdir(parents=True, exist_ok=True)
+        expected.write_text(json.dumps(table, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        console.print(f"[yellow]Recorded[/yellow] {key} -> {digest}")
+        return
+
+    ok = True
+    if key not in table:
+        console.print(f"[red]No committed hash for[/red] {key} in {expected}")
+        ok = False
+    elif table[key] != digest:
+        console.print(f"[red]MISMATCH[/red] {key}\n  committed:   {table[key]}\n  regenerated: {digest}")
+        ok = False
+    else:
+        console.print(f"[green]OK[/green] {key} sha256={digest}")
+
+    if dataset is not None:
+        on_disk = dataset_content_sha256(load_dataset_snapshot(dataset))
+        if on_disk != digest:
+            console.print(f"[red]On-disk snapshot differs[/red] {dataset}: {on_disk} != {digest}")
+            ok = False
+        else:
+            console.print(f"[green]On-disk snapshot matches[/green] {dataset}")
+    if not ok:
         raise typer.Exit(code=1)
 
 
@@ -470,6 +526,226 @@ def improve(
 
 
 @app.command()
+def benchmark(
+    n_seeds: Annotated[int, typer.Option("--n-seeds", min=2, help="Number of evaluation seeds")] = 20,
+    first_seed: Annotated[int, typer.Option("--first-seed")] = 1001,
+    ppo_timesteps: Annotated[int, typer.Option("--ppo-timesteps")] = 15000,
+    out: Annotated[Path, typer.Option("--out", help="Output directory for benchmark.md / benchmark.json")] = Path("docs/results"),
+    work_dir: Annotated[Path, typer.Option("--work-dir", help="Scratch dir for events/models")] = Path("artifacts/benchmark"),
+    verify: Annotated[bool, typer.Option("--verify", help="Regenerate and compare hashes with the committed benchmark.json")] = False,
+    render_only: Annotated[bool, typer.Option("--render-only", help="Re-render benchmark.md from the committed benchmark.json (no simulation)")] = False,
+) -> None:
+    """Run ALL registered policies x scenarios x seeds with CIs; one command regenerates the published table."""
+    import dataclasses
+    import shutil
+
+    from app.experiments.benchmark import (
+        BenchmarkConfig,
+        run_benchmark,
+        verify_against,
+        write_outputs,
+    )
+
+    if render_only:
+        from app.experiments.benchmark import render_markdown
+
+        committed = json.loads((out / "benchmark.json").read_text(encoding="utf-8"))
+        (out / "benchmark.md").write_text(render_markdown(committed) + "\n", encoding="utf-8")
+        console.print(f"[green]Re-rendered[/green] {out / 'benchmark.md'}")
+        return
+
+    cfg = dataclasses.replace(
+        BenchmarkConfig.default(n_seeds=n_seeds, first_seed=first_seed), ppo_timesteps=ppo_timesteps
+    )
+    if work_dir.exists():
+        shutil.rmtree(work_dir)
+    console.print(
+        f"Running {len(cfg.policies)} policies x {len(cfg.scenarios)} scenarios x {len(cfg.seeds)} seeds ..."
+    )
+    result = run_benchmark(cfg, work_dir)
+    console.print(f"config_hash={result['config_hash']} results_sha256={result['results_sha256']}")
+    if verify:
+        problems, notes = verify_against(result, out / "benchmark.json")
+        for note in notes:
+            console.print(f"[yellow]NOTE[/yellow] {note}")
+        if problems:
+            for prob in problems:
+                console.print(f"[red]MISMATCH[/red] {prob}")
+            write_outputs(result, work_dir / "regenerated")
+            console.print(f"Regenerated output kept in {work_dir / 'regenerated'} for diffing.")
+            raise typer.Exit(code=1)
+        if notes:
+            console.print(
+                "[green]Reproduced: config, datasets and every deterministic policy match exactly; "
+                "only the learned policy differs (see notes).[/green]"
+            )
+        else:
+            console.print("[green]Reproduced: config and per-run results hashes match the committed benchmark.[/green]")
+        return
+    js, md = write_outputs(result, out)
+    console.print(f"[green]Wrote[/green] {md} and {js}")
+
+
+@app.command()
+def evaluate(
+    bundle: Annotated[Path, typer.Option("--bundle", help="Folder with your locations/vehicles/skus/orders tables (CSV or Parquet)")],
+    out: Annotated[Path, typer.Option("--out", help="Where to write pilot_report.md / pilot_report.json")] = Path("artifacts/pilot"),
+    n_seeds: Annotated[int, typer.Option("--n-seeds", min=2, help="Simulator seeds per policy and scenario")] = 10,
+    first_seed: Annotated[int, typer.Option("--first-seed")] = 1,
+    scenarios: Annotated[str, typer.Option("--scenarios", help="Comma-separated stock scenarios")] = "baseline_normal,peak_surge_breakdown,storm_tight_sla",
+    policies: Annotated[str | None, typer.Option("--policies", help="Comma-separated policy ids (default: all except ppo_agent)")] = None,
+    horizon_minutes: Annotated[float | None, typer.Option("--horizon-minutes", help="Default: last promise + 12 h, whole days")] = None,
+    work_dir: Annotated[Path, typer.Option("--work-dir")] = Path("artifacts/evaluate-work"),
+    verify: Annotated[bool, typer.Option("--verify", help="Re-run and compare with the pilot_report.json in --out")] = False,
+    annual_orders: Annotated[int | None, typer.Option("--annual-orders", min=1, help="Your yearly return volume; adds a projected annual impact section")] = None,
+    currency: Annotated[str, typer.Option("--currency", help="Label for money, e.g. USD")] = "cost units",
+    currency_per_cost_unit: Annotated[float, typer.Option("--currency-per-cost-unit", help="Money per simulated cost unit")] = 1.0,
+    value_per_on_time_order: Annotated[float | None, typer.Option("--value-per-on-time-order", help="What one more on-time return is worth to you, beyond the simulated late penalties")] = None,
+) -> None:
+    """Evaluate every dispatch policy on YOUR network and orders; writes a pilot report with 95 % CIs."""
+    import shutil
+
+    from app.data.bundle import BundleError, load_bundle
+    from app.experiments.evaluate import (
+        DEFAULT_EVAL_POLICIES,
+        HISTORY_REPLAY,
+        Economics,
+        EvaluateConfig,
+        impact_projection,
+        run_evaluation,
+        verify_pilot,
+        write_pilot_outputs,
+    )
+
+    econ = None
+    if annual_orders is not None:
+        try:
+            econ = Economics(annual_orders, currency.strip() or "cost units", currency_per_cost_unit, value_per_on_time_order)
+        except ValueError as exc:
+            console.print(f"[red]{exc}[/red]")
+            raise typer.Exit(code=2) from exc
+    elif value_per_on_time_order is not None or currency_per_cost_unit != 1.0:
+        console.print("[red]--currency-per-cost-unit and --value-per-on-time-order need --annual-orders[/red]")
+        raise typer.Exit(code=2)
+    try:
+        dataset, report = load_bundle(bundle)
+    except BundleError as exc:
+        console.print(f"[red]Bundle rejected:[/red] {exc}")
+        raise typer.Exit(code=2) from exc
+    console.print(
+        f"Loaded {bundle}: " + ", ".join(f"{v} {k}" for k, v in report.counts.items())
+        + (" [yellow](synthetic example)[/yellow]" if report.synthetic else "")
+    )
+    for d in report.defaults:
+        console.print(f"[yellow]default[/yellow] {d}")
+    chosen = tuple(p.strip() for p in policies.split(",")) if policies else DEFAULT_EVAL_POLICIES
+    if report.dispatch_log and not policies:
+        chosen = (HISTORY_REPLAY, *chosen)
+    baseline = HISTORY_REPLAY if HISTORY_REPLAY in chosen else "current_replay"
+    if report.dispatch_log:
+        console.print(
+            f"Dispatch log: {len(report.dispatch_log)} recorded decisions; baseline is {baseline}"
+        )
+    cfg = EvaluateConfig(
+        seeds=tuple(range(first_seed, first_seed + n_seeds)),
+        scenarios=tuple(s.strip() for s in scenarios.split(",") if s.strip()),
+        policies=chosen,
+        baseline=baseline,
+        horizon_minutes=horizon_minutes,
+    )
+    if work_dir.exists():
+        shutil.rmtree(work_dir)
+    console.print(f"Running {len(cfg.policies)} policies x {len(cfg.scenarios)} scenarios x {len(cfg.seeds)} seeds ...")
+    try:
+        result = run_evaluation(dataset, report, cfg, work_dir)
+    except ValueError as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(code=2) from exc
+    if econ is not None:
+        result["impact"] = impact_projection(result, econ)
+    if verify:
+        problems = verify_pilot(result, out / "pilot_report.json")
+        for prob in problems:
+            console.print(f"[red]MISMATCH[/red] {prob}")
+        if problems:
+            raise typer.Exit(code=1)
+        console.print("[green]Reproduced: pilot report hashes match.[/green]")
+        return
+    js, md = write_pilot_outputs(result, out)
+    console.print(f"[green]Wrote[/green] {md} and {js}")
+
+
+@app.command(name="calibrate-lade")
+def calibrate_lade(
+    data_dir: Annotated[Path, typer.Option("--data-dir", help="Where the pinned LaDe-P parquet is kept (downloaded here if missing)")] = Path("data/raw/lade_p"),
+    raw: Annotated[Path | None, typer.Option("--raw", help="Use this LaDe-P file instead of downloading (parquet, or CSV with the same columns)")] = None,
+    out_dir: Annotated[Path, typer.Option("--out-dir", help="Folder for lade_jilin.md and lade_jilin.json")] = Path("docs/calibration"),
+    seeds: Annotated[str, typer.Option("--seeds", help="Comma-separated simulation seeds")] = "101,202,303,404,505",
+    check: Annotated[bool, typer.Option("--check", help="Regenerate and fail if the committed page or JSON differs")] = False,
+    work_dir: Annotated[Path | None, typer.Option("--work-dir", help="Scratch folder for the bundle and runs (default: a temporary folder)")] = None,
+) -> None:
+    """Calibrate logsim on LaDe-P (Jilin pickups): fit, replay the real dispatches, write the comparison page."""
+    import tempfile
+
+    from app.calibration import lade
+
+    try:
+        src = raw if raw is not None else lade.fetch(data_dir)
+        if raw is None:
+            console.print(f"LaDe-P file {src} matches the pinned SHA-256 {lade.DATASET_SHA256[:12]}...")
+        seed_list = tuple(int(x) for x in seeds.split(",") if x.strip())
+        with tempfile.TemporaryDirectory() as tmp:
+            res = lade.run_calibration(src, work_dir or Path(tmp), seeds=seed_list)
+    except lade.LadeError as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(code=2) from exc
+    page, js = lade.render_page(res), lade.results_json(res)
+    md_path, js_path = out_dir / "lade_jilin.md", out_dir / "lade_jilin.json"
+    fid = res["fidelity"]
+    summary = (
+        f"replayed {100 * fid['replayed_on_time_share']:.1f} % of {fid['logged']} logged dispatches within one "
+        f"decision interval ({'meets' if fid['meets_bar'] else 'below'} the {100 * fid['bar']:.0f} % bar)"
+    )
+    if check:
+        stale = [p for p, text in ((md_path, page), (js_path, js)) if not p.exists() or p.read_text(encoding="utf-8") != text]
+        if stale:
+            console.print(f"[red]Out of date: {', '.join(str(p) for p in stale)}. Run `logisticsbt calibrate-lade`.[/red]")
+            raise typer.Exit(code=1)
+        console.print(f"[green]Calibration page is up to date[/green]: {summary}")
+        return
+    out_dir.mkdir(parents=True, exist_ok=True)
+    md_path.write_text(page, encoding="utf-8")
+    js_path.write_text(js, encoding="utf-8")
+    console.print(f"[green]Wrote {md_path} and {js_path}[/green]: {summary}")
+
+
+@app.command(name="cod-pack")
+def cod_pack(
+    out: Annotated[Path, typer.Option("--out", help="Folder to write the bundle to (with --scenario all: one sub-folder per scenario)")] = Path("artifacts/india_cod_rto"),
+    scenario: Annotated[str, typer.Option("--scenario", help="normal, festive_surge, high_rto or all")] = "all",
+    seed: Annotated[int, typer.Option("--seed", min=0, help="Generator seed; the same seed writes identical files")] = 7,
+) -> None:
+    """Write the Indian COD and returns pack: synthetic RTO and reverse-pickup bundles in INR (all rates assumed)."""
+    from app.packs.india_cod import SCENARIOS, write_all, write_bundle
+
+    if scenario == "all":
+        stats = write_all(out, seed)
+    elif scenario in SCENARIOS:
+        stats = {scenario: write_bundle(out, scenario, seed)}
+    else:
+        console.print(f"[red]Unknown scenario {scenario!r}; choose from {sorted(SCENARIOS)} or all[/red]")
+        raise typer.Exit(code=2)
+    for name, st in stats.items():
+        where = out / name if scenario == "all" else out
+        console.print(
+            f"[green]{name}[/green] -> {where}: {st['returns_in_bundle']} returns "
+            f"({st['rto_orders']} RTO, {st['rvp_orders']} reverse pickups), "
+            f"COD share {100 * st['cod_share']:.1f} %, RTO rate {100 * st['rto_rate_of_forward_shipments']:.1f} % "
+            "of forward shipments [yellow](synthetic, assumed rates)[/yellow]"
+        )
+
+
+@app.command()
 def report(
     experiment: Annotated[str, typer.Option("--experiment", "-e", help="Experiment name")] = "reverse_mvp_backtest",
     baseline: Annotated[str, typer.Option("--baseline", "-b", help="Baseline policy ID")] = "current_replay",
@@ -660,6 +936,175 @@ def route_matrix_cmd(
         f"Provider={matrix.provider} | Profile={matrix.profile} | "
         f"CacheHit={matrix.cache_hit} | SHA256={matrix.matrix_sha256}"
     )
+    source = str(matrix.raw_metadata.get("adapter") or matrix.raw_metadata.get("source") or "unknown")
+    console.print(f"Source={source}")
+    if "fallback" in source:
+        console.print(
+            "[yellow]No live routing server was used: values are the deterministic planar "
+            "approximation. Pass --base-url to query a real OSRM/GraphHopper instance.[/yellow]"
+        )
+
+
+game_app = typer.Typer(
+    name="game",
+    help="Gamified failure-node tester: inject failures, try workarounds, stop at BREAKING_LOOP.",
+    no_args_is_help=True,
+)
+app.add_typer(game_app, name="game")
+
+
+def _resolve_specs(preset: str, spec: str | None) -> tuple[str, list[Any]]:
+    """Resolve either a named preset or a raw `kind:entity:minute[:severity]` spec string."""
+    from app.game.presets import resolve_specs
+
+    try:
+        return resolve_specs(preset, spec)
+    except ValueError as exc:
+        raise typer.BadParameter(str(exc)) from exc
+
+
+def _specs_from_preset(name: str) -> list[Any]:
+    return _resolve_specs(name, None)[1]
+
+
+@game_app.command(name="failures")
+def list_failures() -> None:
+    """List every failure kind, its terminal status, and all workaround kinds."""
+    from app.game import TERMINAL_FAILURE_KINDS, WORKAROUND_KINDS, FailureKind
+    from app.game.presets import PRESETS
+
+    table = Table(title="Failure Kinds")
+    table.add_column("Kind")
+    table.add_column("Terminal", justify="center")
+    for kind in FailureKind:
+        table.add_row(
+            kind.value, "yes" if kind in TERMINAL_FAILURE_KINDS else "no"
+        )
+    console.print(table)
+
+    wt = Table(title="Workaround Ladder")
+    wt.add_column("#", justify="right")
+    wt.add_column("Kind")
+    for i, w in enumerate(WORKAROUND_KINDS, start=1):
+        wt.add_row(str(i), w.value)
+    console.print(wt)
+
+    pt = Table(title="Presets")
+    pt.add_column("Preset")
+    for name in PRESETS:
+        pt.add_row(name)
+    console.print(pt)
+
+
+@game_app.command()
+def run(
+    preset: Annotated[str, typer.Option("--preset", "-p", help="Failure preset to inject")] = "address_fail",
+    spec: Annotated[
+        str | None,
+        typer.Option("--spec", help="Raw failure spec kind:entity:minute[:severity] (overrides preset)"),
+    ] = None,
+    scenario: Annotated[str, typer.Option("--scenario", "-s", help="Scenario label")] = "baseline_normal",
+    seed: Annotated[int, typer.Option("--seed", help="Random seed")] = 42,
+    data: Annotated[Path | None, typer.Option("--dataset", "-d", help="Dataset snapshot path (default: synthetic)")] = None,
+    ai: Annotated[bool, typer.Option("--ai/--no-ai", help="Call AI reasoner on breaking loop")] = False,
+) -> None:
+    """Run one game: inject a failure, try workarounds, stop at BREAKING_LOOP, print report."""
+    from app.game import loop_payload, run_game, suggest_from_loop
+
+    ds = _resolve_dataset(data, seed=seed)
+    label, specs = _resolve_specs(preset, spec)
+    report = run_game(ds, specs, seed=seed, scenario_id=scenario)
+
+    table = Table(title=f"Game Report: {label} | {scenario} | seed={seed}")
+    table.add_column("Field")
+    table.add_column("Value", justify="right")
+    table.add_row("Status", report.status)
+    table.add_row("Loop reason", report.loop_reason or "-")
+    table.add_row("Failed node", report.failed_node_id or "-")
+    table.add_row("Failed order", report.failed_order_id or "-")
+    table.add_row("Failures injected", str(len(report.failures_injected)))
+    table.add_row("Workarounds attempted", str(len(report.workarounds_attempted)))
+    table.add_row("Multi-line splits", str(len(report.multi_line_splits)))
+    console.print(table)
+
+    if report.workarounds_attempted:
+        wt = Table(title="Workaround Ladder Trace")
+        wt.add_column("Kind")
+        wt.add_column("Against")
+        wt.add_column("Result")
+        for w in report.workarounds_attempted:
+            wt.add_row(w["kind"], w["against"], str(w["result"]))
+        console.print(wt)
+
+    if report.timeline:
+        console.print("\n[bold]Timeline[/bold]")
+        for ev in report.timeline:
+            extra = ""
+            if ev["event"] == "REROUTED":
+                extra = f" {ev.get('from')} -> {ev.get('to')}"
+            console.print(
+                f"  t={ev['minute']:.0f}m  {ev['event']:<16} {ev.get('kind', '')}{extra}"
+            )
+
+    if ai and report.status == "BREAKING_LOOP":
+        payload = loop_payload(report)
+        res = suggest_from_loop(payload)
+        console.print(f"\n[bold]AI Reasoner ({res['source']})[/bold]")
+        console.print(res["markdown"])
+    elif ai and report.status != "BREAKING_LOOP":
+        console.print("\n[yellow]No breaking loop; skip AI reasoner call.[/yellow]")
+
+
+@game_app.command()
+def batch(
+    presets: Annotated[
+        str, typer.Option("--presets", help="Comma-separated preset names")
+    ] = "vehicle_breakdown,warehouse_capacity_reduction,port_customs_delay,address_fail",
+    scenario: Annotated[str, typer.Option("--scenario", "-s")] = "baseline_normal",
+    seeds: Annotated[str, typer.Option("--seeds", help="Comma-separated seeds")] = "42,101,202",
+    data: Annotated[Path | None, typer.Option("--dataset", "-d", help="Dataset snapshot path")] = None,
+) -> None:
+    """Run each preset across seeds; summarize resolution rate per failure kind."""
+    from app.game import run_seeds, summarize
+
+    ds = _resolve_dataset(data, seed=42)
+    names = [n.strip() for n in presets.split(",") if n.strip()]
+    seed_list = [int(x.strip()) for x in seeds.split(",") if x.strip()]
+    all_reports: list[Any] = []
+    for name in names:
+        specs = _specs_from_preset(name)
+        all_reports.extend(run_seeds(ds, specs, seeds=seed_list, scenario_id=scenario))
+
+    summary = summarize(all_reports)
+    console.print_json(data=summary)
+
+
+@game_app.command()
+def suggest(
+    preset: Annotated[str, typer.Option("--preset", "-p")] = "address_fail",
+    seed: Annotated[int, typer.Option("--seed")] = 42,
+    data: Annotated[Path | None, typer.Option("--dataset", "-d", help="Dataset snapshot path")] = None,
+) -> None:
+    """Force AI reasoner call on a breaking-loop report to get new failure/workaround ideas."""
+    from app.game import run_game, suggest_from_loop
+
+    ds = _resolve_dataset(data, seed=seed)
+    specs = _specs_from_preset(preset)
+    report = run_game(ds, specs, seed=seed)
+    if report.status != "BREAKING_LOOP":
+        console.print(f"[yellow]Preset '{preset}' did not produce a breaking loop ({report.status}).[/yellow]")
+        return
+    payload = {
+        "scenario_id": report.scenario_id,
+        "loop_reason": report.loop_reason,
+        "failed_node_id": report.failed_node_id,
+        "failed_order_id": report.failed_order_id,
+        "workarounds_attempted": report.workarounds_attempted,
+        "failures_injected": report.failures_injected,
+    }
+    res = suggest_from_loop(payload)
+    console.print(f"[bold]Source: {res['source']}[/bold]")
+    console.print(res["markdown"])
 
 
 if __name__ == "__main__":
